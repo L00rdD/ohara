@@ -34,10 +34,15 @@ const UI = (() => {
     b.firstChild.style.width = Math.round(pct) + "%";
     return b;
   }
-  // refused by the gate: nothing of the library stays on the screen
+  // refused by the gate: nothing of the library stays on the screen, only a cell of
+  // Impel Down, the prison under the sea
   function shut(message) {
+    const W = I18n.words();
     const box = el("div", "shut");
-    box.append(el("p", "", message), button("↻", "round", () => location.reload()));
+    const plaque = el("div", "shut-card");
+    plaque.append(el("p", "shut-level", W.jailFloor), el("h1", "", "Impel Down"), el("p", "shut-refused", message), el("p", "", W.jailText),
+      button("↻ " + W.jailRetry, "button", () => location.reload()));
+    box.append(plaque);
     document.body.replaceChildren(box);
     localStorage.removeItem("ohara-library"); // the copy of the library kept here, drawn before the server answers
   }
