@@ -8,13 +8,15 @@ const Words = (() => {
 
   // ---- words (pure, tested in node) ----
   // what the server said: its JSON, or the error to show; an answer that is not
-  // JSON (a page of the gate or the tunnel, a cut) did not come from Ohara
+  // JSON (a page of the gate or the tunnel, a cut) did not come from Ohara, and a
+  // 401 or 403 of the gate means this browser is refused: the page shuts
   function answer(status, ok, text) {
     let data;
     try {
       data = JSON.parse(text);
     } catch {
-      return { error: W().noAnswer(status), fromOhara: false };
+      const refused = status === 401 || status === 403;
+      return { error: refused ? W().refused : W().noAnswer(status), fromOhara: false, refused };
     }
     if (ok) return { data };
     return { error: (data && data.error) || W().noAnswer(status), fromOhara: true };

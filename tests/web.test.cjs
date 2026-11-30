@@ -114,8 +114,10 @@ test("the server's answer: its JSON, its error, or that Ohara did not answer", (
   assert.deepEqual(Ohara.answer(200, true, '{"a": 1}'), { data: { a: 1 } });
   assert.deepEqual(Ohara.answer(502, false, '{"error": "timed out"}'), { error: "timed out", fromOhara: true });
   assert.deepEqual(fr(() => Ohara.answer(500, false, "{}")), { error: "Ohara ne répond pas (erreur 500). Recharge la page.", fromOhara: true });
-  assert.deepEqual(fr(() => Ohara.answer(403, false, "")), { error: "Ohara ne répond pas (erreur 403). Recharge la page.", fromOhara: false });
-  assert.deepEqual(en(() => Ohara.answer(200, true, "<html>")), { error: "Ohara does not answer (error 200). Reload the page.", fromOhara: false });
+  assert.deepEqual(fr(() => Ohara.answer(502, false, "Bad gateway")), { error: "Ohara ne répond pas (erreur 502). Recharge la page.", fromOhara: false, refused: false });
+  assert.deepEqual(en(() => Ohara.answer(200, true, "<html>")), { error: "Ohara does not answer (error 200). Reload the page.", fromOhara: false, refused: false });
+  assert.deepEqual(fr(() => Ohara.answer(403, false, "")), { error: "Accès refusé. Réessaie plus tard.", fromOhara: false, refused: true });
+  assert.deepEqual(en(() => Ohara.answer(401, false, "Unauthorized")), { error: "Access refused. Try again later.", fromOhara: false, refused: true });
 });
 
 test("tomes and releases in both languages", () => {

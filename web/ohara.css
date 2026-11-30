@@ -405,3 +405,6 @@ button { font: inherit; color: inherit; }
 .lot-progress .lot-sending.done span::after { content: " ✓"; color: var(--leaf); }
 .drop-veil { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; pointer-events: none; background: rgba(20,12,6,.55); outline: 3px dashed var(--lantern); outline-offset: -18px; animation: fade .15s; }
 .drop-veil p { padding: 16px 26px; border-radius: 999px; background: rgba(40,25,14,.95); font: italic 24px var(--display); }
+
+/* refused by the gate (ui.js): the page is emptied */
+.shut { display: grid; place-items: center; gap: 16px; align-content: center; min-height: 100vh; padding: 24px; text-align: center; color: var(--paper); }

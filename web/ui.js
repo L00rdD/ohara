@@ -34,10 +34,18 @@ const UI = (() => {
     b.firstChild.style.width = Math.round(pct) + "%";
     return b;
   }
+  // refused by the gate: nothing of the library stays on the screen
+  function shut(message) {
+    const box = el("div", "shut");
+    box.append(el("p", "", message), button("↻", "round", () => location.reload()));
+    document.body.replaceChildren(box);
+    localStorage.removeItem("ohara-library"); // the copy of the library kept here, drawn before the server answers
+  }
   async function api(path, body) {
     const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
     const said = Words.answer(r.status, r.ok, await r.text());
     if (said.error === undefined) return said.data;
+    if (said.refused) shut(said.error);
     throw Object.assign(new Error(said.error), { fromOhara: said.fromOhara });
   }
 

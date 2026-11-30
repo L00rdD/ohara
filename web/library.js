@@ -470,9 +470,11 @@ const Ohara = (() => {
   }
 
   async function load() {
+    clearTimeout(timer);
     try {
       lib = await api("/api/library");
     } catch {
+      timer = setTimeout(load, 60000);
       return;
     }
     answered = true;
@@ -481,7 +483,6 @@ const Ohara = (() => {
     Readers.show(lib);
     Sheet.refresh(lib.series);
     Doctor.refresh();
-    clearTimeout(timer);
     timer = setTimeout(load, lib.downloads.length ? 5000 : 60000);
   }
 
@@ -538,6 +539,8 @@ const Ohara = (() => {
     motes();
     fromKept();
     load();
+    // back to the page: asked again at once, so a refused browser stops seeing the library
+    document.addEventListener("visibilitychange", () => !document.hidden && load());
   }
 
   return { start };
