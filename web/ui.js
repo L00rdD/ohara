@@ -36,9 +36,9 @@ const UI = (() => {
   }
   async function api(path, body) {
     const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
-    const data = await r.json();
-    if (!r.ok) throw new Error(data.error || r.status);
-    return data;
+    const said = Words.answer(r.status, r.ok, await r.text());
+    if (said.error === undefined) return said.data;
+    throw Object.assign(new Error(said.error), { fromOhara: said.fromOhara });
   }
 
   return { $, el, button, twice, bar, api };

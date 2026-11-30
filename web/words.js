@@ -7,6 +7,19 @@ const Words = (() => {
   }
 
   // ---- words (pure, tested in node) ----
+  // what the server said: its JSON, or the error to show; an answer that is not
+  // JSON (a page of the gate or the tunnel, a cut) did not come from Ohara
+  function answer(status, ok, text) {
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      return { error: W().noAnswer(status), fromOhara: false };
+    }
+    if (ok) return { data };
+    return { error: (data && data.error) || W().noAnswer(status), fromOhara: true };
+  }
+
   function size(bytes) {
     return (bytes >= 1e9 ? W().gb(bytes / 1e9) : W().mb(Math.max(1, Math.round(bytes / 1e6))));
   }
@@ -342,7 +355,7 @@ const Words = (() => {
     return { Escape: "close", ArrowLeft: "left", ArrowRight: "right", Enter: "open", "/": "search" }[key] || null;
   }
 
-  return { size, tomes, describe, readingState, eta, downloadState, spans, tomesWord, completeText, seriesFacts, nextToRead, readLabel, openUrl, lanternLevel,
+  return { answer, size, tomes, describe, readingState, eta, downloadState, spans, tomesWord, completeText, seriesFacts, nextToRead, readLabel, openUrl, lanternLevel,
     spineLook, lecternState, lecternPages, plaqueText, selectionText, lanternFill, tileLook, moteStep, keyAction, indexerNotes, coverUrl, pageUrl, volumeName, volumeWord, spineColours, contents, spineDraw, downloadName, readCounts, upTo, lecternVolume, selectionActions, decorUrl, decorChoices, decorName, lighterText, bySeries, redrawn, keptLibrary, readerName, readerLook, readerCookie, whoReads };
 })();
 

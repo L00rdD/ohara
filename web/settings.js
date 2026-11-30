@@ -30,8 +30,8 @@ const Settings = (() => {
     sheet.hidden = false;
     try {
       drawIndexers(list, await api("/api/indexers"));
-    } catch {
-      list.replaceChildren(el("p", "error", W().indexersFailed));
+    } catch (err) {
+      list.replaceChildren(el("p", "error", err.fromOhara ? W().indexersFailed : err.message));
     }
   }
 

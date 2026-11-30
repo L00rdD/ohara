@@ -110,6 +110,14 @@ test("sizes in Mo and Go", () => {
   assert.equal(en(() => Ohara.size(3.6e8)), "360 MB");
 });
 
+test("the server's answer: its JSON, its error, or that Ohara did not answer", () => {
+  assert.deepEqual(Ohara.answer(200, true, '{"a": 1}'), { data: { a: 1 } });
+  assert.deepEqual(Ohara.answer(502, false, '{"error": "timed out"}'), { error: "timed out", fromOhara: true });
+  assert.deepEqual(fr(() => Ohara.answer(500, false, "{}")), { error: "Ohara ne répond pas (erreur 500). Recharge la page.", fromOhara: true });
+  assert.deepEqual(fr(() => Ohara.answer(403, false, "")), { error: "Ohara ne répond pas (erreur 403). Recharge la page.", fromOhara: false });
+  assert.deepEqual(en(() => Ohara.answer(200, true, "<html>")), { error: "Ohara does not answer (error 200). Reload the page.", fromOhara: false });
+});
+
 test("tomes and releases in both languages", () => {
   assert.equal(fr(() => Ohara.tomes([1, 14])), "Tomes 1 à 14");
   assert.equal(fr(() => Ohara.tomes([98, 98])), "Tome 98");
