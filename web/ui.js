@@ -34,23 +34,18 @@ const UI = (() => {
     b.firstChild.style.width = Math.round(pct) + "%";
     return b;
   }
-  // refused by the gate: nothing of the library stays on the screen, only a cell of
-  // Impel Down, the prison under the sea
-  function shut(message) {
-    const W = I18n.words();
-    const box = el("div", "shut");
-    const plaque = el("div", "shut-card");
-    plaque.append(el("p", "shut-level", W.jailFloor), el("h1", "", "Impel Down"), el("p", "shut-refused", message), el("p", "", W.jailText),
-      button("↻ " + W.jailRetry, "button", () => location.reload()));
-    box.append(plaque);
-    document.body.replaceChildren(box);
-    localStorage.removeItem("ohara-library"); // the copy of the library kept here, drawn before the server answers
+  // refused by the gate: the page is asked again, and the gate answers with its own
+  // (Impel Down, see impel-down.html, or the password asked again); the copy of the
+  // library kept here, drawn before the server answers, goes
+  function shut() {
+    localStorage.removeItem("ohara-library");
+    location.reload();
   }
   async function api(path, body) {
     const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
     const said = Words.answer(r.status, r.ok, await r.text());
     if (said.error === undefined) return said.data;
-    if (said.refused) shut(said.error);
+    if (said.refused) shut();
     throw Object.assign(new Error(said.error), { fromOhara: said.fromOhara });
   }
 

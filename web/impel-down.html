@@ -1,0 +1,54 @@
+<!doctype html>
+<!-- A browser refused (banned by the gate, or a 403 of Ohara) is shut here, a cell of
+     Impel Down: iron bars before the glow of the fire below. ohara-gate serves this
+     page itself, with its 403, to an address it turned away, so it holds all it needs:
+     its style, its words, no script nor font of Ohara's (those are refused too). -->
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0c0807">
+  <title>Impel Down</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #0c0807; color: #f4e8cc; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+    .shut { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center;
+      background:
+        linear-gradient(transparent 22%, #0c0807 22% calc(22% + 14px), transparent 0, transparent 74%, #0c0807 74% calc(74% + 14px), transparent 0),
+        repeating-linear-gradient(90deg, transparent 0 calc(12vw - 9px), #0c0807 calc(12vw - 9px) 12vw),
+        radial-gradient(ellipse at 50% 120%, #b8322b 0, #5a1712 35%, #1d0e0b 70%, #0c0807 100%); }
+    .card { box-sizing: border-box; width: min(360px, calc(100vw - 48px)); padding: 26px 28px 24px; border: 1px solid rgba(246,185,90,.25); border-radius: 3px;
+      background: rgba(18, 10, 8, .88); box-shadow: 0 0 60px rgba(184,50,43,.35); }
+    h1 { margin: 2px 0 14px; font: 600 44px/1 "Cormorant", Georgia, serif; letter-spacing: .04em; color: #f2a65a; text-shadow: 0 0 18px rgba(184,50,43,.9); }
+    p { margin: 0 0 18px; color: #c9ae86; }
+    .level { margin: 0; font-size: 11px; letter-spacing: .2em; text-transform: uppercase; }
+    .refused { margin: 0 0 6px; font-weight: 600; }
+    a { display: inline-block; padding: 10px 18px; border-radius: 999px; border: 1px solid rgba(244,232,204,.2); background: rgba(40,25,14,.6);
+      color: #f4e8cc; font-weight: 600; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div class="shut">
+    <div class="card">
+      <p class="level" data-w="level">Prison sous-marine · niveau 6</p>
+      <h1>Impel Down</h1>
+      <p class="refused" data-w="refused">Accès refusé. Réessaie plus tard.</p>
+      <p data-w="text">Les portes de la bibliothèque se sont refermées sur toi. Attends que les gardiens te relâchent.</p>
+      <a href="/" data-w="escape">↻ Tenter l'évasion</a>
+    </div>
+  </div>
+  <script>
+    // the language chosen in Ohara (i18n.js keeps it here), French by default
+    try {
+      if (localStorage.getItem("ohara-lang") === "en") {
+        document.documentElement.lang = "en";
+        const words = { level: "Underwater prison · level 6", refused: "Access refused. Try again later.",
+          text: "The doors of the library have closed on you. Wait for the guards to let you out.", escape: "↻ Try to escape" };
+        document.querySelectorAll("[data-w]").forEach((e) => { e.textContent = words[e.dataset.w]; });
+      }
+      localStorage.removeItem("ohara-library"); // the copy of the library kept here: nothing of it is drawn
+    } catch {
+      // no storage (private browsing): the French words stay
+    }
+  </script>
+</body>
+</html>

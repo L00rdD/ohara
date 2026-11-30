@@ -405,16 +405,3 @@ button { font: inherit; color: inherit; }
 .lot-progress .lot-sending.done span::after { content: " ✓"; color: var(--leaf); }
 .drop-veil { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; pointer-events: none; background: rgba(20,12,6,.55); outline: 3px dashed var(--lantern); outline-offset: -18px; animation: fade .15s; }
 .drop-veil p { padding: 16px 26px; border-radius: 999px; background: rgba(40,25,14,.95); font: italic 24px var(--display); }
-
-/* refused by the gate (ui.js): the page is emptied, a cell of Impel Down instead —
-   iron bars before the glow of the fire below */
-.shut { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; color: var(--text);
-  background:
-    linear-gradient(transparent 22%, #0c0807 22% calc(22% + 14px), transparent 0, transparent 74%, #0c0807 74% calc(74% + 14px), transparent 0),
-    repeating-linear-gradient(90deg, transparent 0 calc(12vw - 9px), #0c0807 calc(12vw - 9px) 12vw),
-    radial-gradient(ellipse at 50% 120%, #b8322b 0, #5a1712 35%, #1d0e0b 70%, #0c0807 100%); }
-.shut-card { width: min(360px, calc(100vw - 48px)); padding: 26px 28px 24px; border: 1px solid rgba(246,185,90,.25); border-radius: 3px; background: rgba(18, 10, 8, .88); box-shadow: 0 0 60px rgba(184,50,43,.35); }
-.shut h1 { margin: 2px 0 14px; font: 600 44px/1 var(--display); letter-spacing: .04em; color: #f2a65a; text-shadow: 0 0 18px rgba(184,50,43,.9); }
-.shut .shut-level { margin: 0; font-size: 11px; letter-spacing: .2em; text-transform: uppercase; color: var(--muted); }
-.shut .shut-refused { margin: 0 0 6px; font-weight: 600; }
-.shut p { margin: 0 0 18px; color: var(--muted); }
