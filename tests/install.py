@@ -266,8 +266,12 @@ def library_of_root(inst):
 
 def run_as_user(inst):
     """Ohara given a user by the compose file (`user:`, as older installs and the Pi's
-    have it): it runs as that user, without making nor handing over anything."""
+    have it), with its library already there and that user's: it runs as that user,
+    without making nor handing over anything. (A library Docker makes for root cannot
+    be taken back by a user: the Installation then says it is not writable.)"""
     (inst.dir / "docker-compose.override.yml").write_text('services:\n  ohara:\n    user: "1000:1000"\n')
+    inst.library.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["docker", "run", "--rm", "-v", f"{inst.library}:/m", "alpine", "chown", "1000:1000", "/m"], check=True, capture_output=True)
     if comes_up(inst):
         is_healthy(inst)
         library_is_ohara_s(inst)
