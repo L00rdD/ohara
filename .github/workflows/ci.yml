@@ -22,5 +22,5 @@ jobs:
       - run: sudo apt-get install -y --no-install-recommends 7zip libarchive-tools
       - run: pip install pillow
       - run: python -m unittest discover -p 'test_*.py'
-      - run: node --test tests/
+      - run: node --test tests/*.test.cjs
 
