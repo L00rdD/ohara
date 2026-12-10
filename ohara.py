@@ -1184,15 +1184,18 @@ def read_spines(limit=10):
 PROBE = ".ohara-probe"  # written to know a folder is writable, and asked of Transmission
 NAMI_RETRY = 10  # seconds between tries while Prowlarr starts
 NAMI_TRIES = 60
+SETTLE_TRIES = 12  # tries of the checks before the log says what is wrong
 
 
-def check(what, test):
-    """{"what", "ok", "why", "detail"}: test() gives None when all is well, or (why, detail)."""
+def check(what, test, advice=False):
+    """{"what", "ok", "why", "detail", "advice"}: test() gives None when all is well, or
+    (why, detail). An advice is something that could be better, not something wrong."""
     try:
         failed = test()
     except Exception as e:
         failed = ("error", str(e))
-    return {"what": what, "ok": not failed, "why": failed[0] if failed else "", "detail": failed[1] if failed else ""}
+    return {"what": what, "ok": not failed, "why": failed[0] if failed else "", "detail": failed[1] if failed else "",
+            "advice": advice}
 
 
 def library_ailment():
@@ -1237,17 +1240,67 @@ def transmission_ailment():
         return "unreachable", f"{TRANSMISSION_URL}: {e}"
     finally:
         shutil.rmtree(probe, ignore_errors=True)
+    return incomplete_ailment()
+
+
+def incomplete_ailment():
+    """Where Transmission writes a download under way must be a folder it can use."""
+    found = rpc("session-get", {"fields": ["incomplete-dir", "incomplete-dir-enabled"]}, timeout=10)
+    if found.get("incomplete-dir-enabled") and not usable_by_transmission(found.get("incomplete-dir", "")):
+        return "incomplete", found.get("incomplete-dir", "")
     return None
 
 
+def usable_by_transmission(folder):
+    try:
+        rpc("free-space", {"path": folder}, timeout=10)
+    except RuntimeError:  # no such folder where Transmission is
+        return False
+    return True
+
+
+def peers_ailment():
+    """Others must be able to reach Transmission (its port open from the internet):
+    when it is closed, only sources whose own port is open can be downloaded from, and
+    a manga few share may never start. Transmission asks its port-check service."""
+    try:
+        open_ = rpc("port-test", {}, timeout=20).get("port-is-open")
+    except RuntimeError:  # the port-check service does not answer: nothing to say
+        return None
+    if open_:
+        return None
+    port = rpc("session-get", {"fields": ["peer-port"]}, timeout=10).get("peer-port", "")
+    return "closed", str(port)
+
+
 def install_checks():
-    return [check("library", library_ailment), check("prowlarr", prowlarr_ailment), check("transmission", transmission_ailment)]
+    return [check("library", library_ailment), check("prowlarr", prowlarr_ailment), check("transmission", transmission_ailment),
+            check("peers", peers_ailment, advice=True)]
 
 
 def health():
-    """What the settings' Installation says, and /api/health for a script."""
+    """What the settings' Installation says, and /api/health for a script: ok when
+    nothing is wrong (advices aside); charted once Nami is done with Prowlarr."""
     checks = install_checks()
-    return {"ok": all(c["ok"] for c in checks), "checks": checks, "charted": load_state()["nami"].get("done")}
+    return {"ok": all(c["ok"] or c["advice"] for c in checks), "checks": checks,
+            "charted": bool(load_state()["nami"].get("charted")) or not PROWLARR_SETUP}
+
+
+def free_incomplete_dir():
+    """Transmission writes a download under way in its incomplete-dir and moves it to
+    Ohara's folder once done. linuxserver's image keeps it in /downloads/incomplete,
+    which a Transmission given only the library cannot write: every download stops at
+    its first piece, seeders seen and nothing coming. Such a folder is turned off (the
+    downloads go straight to .incoming) and Ohara's downloads are started again.
+    Returns the folder turned off, or None."""
+    if not incomplete_ailment():
+        return None
+    folder = rpc("session-get", {"fields": ["incomplete-dir"]}, timeout=10).get("incomplete-dir", "")
+    rpc("session-set", {"incomplete-dir-enabled": False})
+    hashes = list(load_state()["downloads"])
+    if hashes:
+        rpc("torrent-start", {"ids": hashes})
+    return folder
 
 
 def prowlarr_login():
@@ -1255,14 +1308,17 @@ def prowlarr_login():
     return load_state()["nami"].get("login") or {}
 
 
-def nami_pass():
-    """Nami sets Prowlarr up as soon as it answers (see nami.py). She is done once
-    Prowlarr has an indexer: sites that did not answer on the first day are tried again
-    at the next start."""
+def nami_pass(last=False):
+    """Nami sets Prowlarr up as soon as it answers (see nami.py); True once she is done.
+    She is done once Prowlarr has an indexer and FlareSolverr (slower to start than
+    Prowlarr: it launches a browser), or at her last try with an indexer; sites that
+    did not answer are tried again at the next start."""
     if load_state()["nami"].get("charted"):
-        return
-    done, login = nami.chart(prowlarr_call, FLARESOLVERR_URL)
-    charted = int(time.time()) if prowlarr_call("GET", "/api/v1/indexer") else 0
+        return True
+    done, login = nami.chart(prowlarr_call, FLARESOLVERR_URL, keep_login=keep_prowlarr_login)
+    proxied = not FLARESOLVERR_URL or last or any(p.get("implementation") == "FlareSolverr"
+                                                   for p in prowlarr_call("GET", "/api/v1/indexerProxy"))
+    charted = int(time.time()) if proxied and prowlarr_call("GET", "/api/v1/indexer") else 0
 
     def keep(state):
         kept = state["nami"]
@@ -1270,18 +1326,50 @@ def nami_pass():
     update_state(keep)
     if done:
         print("Nami set Prowlarr up: " + ", ".join(done), flush=True)
+    return bool(charted)
+
+
+def keep_prowlarr_login(login):
+    update_state(lambda state: state["nami"].update(login=login))
+
+
+def transmission_pass(last=False):
+    turned = free_incomplete_dir()
+    if turned:
+        print(f"Transmission could not write in {turned}: downloads now go straight to .incoming", flush=True)
+    return True
+
+
+def until_done(steps, tries):
+    """Each step(last) again every NAMI_RETRY seconds until it says it is done (an error
+    is not done), at most tries times."""
+    left = list(steps)
+    for n in range(tries):
+        left = [step for step in left if not step_done(step, n == tries - 1)]
+        if not left:
+            return
+        time.sleep(NAMI_RETRY)
+
+
+def step_done(step, last):
+    try:
+        return step(last)
+    except Exception:
+        return False
 
 
 def nami_loop(tries=NAMI_TRIES):
-    """Prowlarr may start after Ohara: Nami tries until it answers, then what is not
-    right with the installation is said in the log (docker logs ohara)."""
-    for _ in range(tries if PROWLARR_SETUP else 0):
-        try:
-            nami_pass()
+    """Prowlarr and Transmission may start after Ohara: Nami and Transmission's folder
+    are seen to until they answer, then what is not right with the installation is said
+    in the log (docker logs ohara), once it has had time to settle."""
+    until_done(([nami_pass] if PROWLARR_SETUP else []) + [transmission_pass], tries)
+    checks = install_checks()
+    for _ in range(SETTLE_TRIES):
+        if all(c["ok"] or c["advice"] for c in checks):
             break
-        except Exception:
-            time.sleep(NAMI_RETRY)
-    for c in install_checks():
+        time.sleep(NAMI_RETRY)
+        checks = install_checks()
+    for c in checks:
         if not c["ok"]:
             print(f"Installation: {c['what']} is not right ({c['why']}): {c['detail']}", flush=True)
 

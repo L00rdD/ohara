@@ -149,14 +149,14 @@ def comes_up(inst):
 
 
 def is_healthy(inst):
-    def healthy():
+    def healthy():  # and Nami done with Prowlarr
         status, _, h = ask(inst.ohara + "/api/health", timeout=60)
-        return h if status == 200 and isinstance(h, dict) and h.get("ok") else None
+        return h if status == 200 and isinstance(h, dict) and h.get("ok") and h.get("charted") else None
     h = wait("every installation check", healthy, 240)
     if not h:
         h = ask(inst.ohara + "/api/health", timeout=60)[2]
     for c in (h or {}).get("checks", []):
-        inst.check(f"installation: {c['what']}", c["ok"], f"{c['why']}: {c['detail']}")
+        inst.check(f"installation: {c['what']}", c["ok"], f"{c['why']}: {c['detail']}", soft=c.get("advice"))
     if not h:
         inst.check("installation answers", False, inst.logs()[-800:])
     restarts = inst.inspect("ohara", "{{.RestartCount}}")
@@ -216,6 +216,34 @@ def settings_manage_indexers(inst):
     inst.check("an indexer is added from the settings, ticked", chosen.get("Knaben"), f"{status} {back}")
 
 
+DEBIAN = "https://cdimage.debian.org/debian-cd/current/amd64/bt-cd/"
+
+
+def downloads_into_library(inst):
+    """A real download (Debian's installer, shared by many, legal) must be written in
+    the library's .incoming folder: Transmission seeing the seeders is not enough (with
+    linuxserver's own incomplete folder, every download stopped at its first piece)."""
+    listing = ask(DEBIAN)[2] or ""
+    name = re.search(r'href="([^"]*netinst\.iso\.torrent)"', listing if isinstance(listing, str) else "")
+    if not inst.check("Debian's torrent is found", name, "cdimage.debian.org", soft=True):
+        return
+    remote = ["exec", "-T", "transmission", "transmission-remote"]
+    inst.compose(*remote, "-a", DEBIAN + name.group(1), "-w", "/data/manga/.incoming/download-test", check=False)
+    folder = inst.library / ".incoming" / "download-test"
+
+    def written():
+        return sum(f.stat().st_size for f in folder.rglob("*") if f.is_file()) if folder.exists() else 0
+    got = wait("a download written in the library", lambda: written() > 1_000_000, 180)
+    info = inst.compose(*remote, "-t", "all", "-i", check=False).stdout
+    received = re.search(r"Downloaded: (\S+ \S+)", info)
+    came = received and not received.group(1).startswith("None")
+    if came:
+        inst.check("a download is written in the library", got, re.sub(r"\s+", " ", info)[-400:])
+    else:
+        inst.check("a download comes in today", False, "no data from the swarm", soft=True)
+    inst.compose(*remote, "-t", "all", "-rad", check=False)
+
+
 def searches(inst):
     status, _, found = ask(inst.ohara + "/api/search?q=naruto", timeout=200)
     inst.check("a search answers", status == 200, f"{status} {str(found)[:200]}")
@@ -242,6 +270,7 @@ def fresh(inst):
         library_is_ohara_s(inst)
         settings_manage_indexers(inst)
         searches(inst)
+        downloads_into_library(inst)
         survives_a_restart(inst, [i["name"] for i in inst.prowlarr_api("/api/v1/indexer") or []] or indexers)
 
 

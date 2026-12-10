@@ -200,6 +200,19 @@ seeing the library's `.incoming` folder (a folder is made there and Transmission
 about it). Each failure says what to change. The same checks are at `/api/health`,
 and in the log at start (`docker compose logs ohara`).
 
+**Downloads that see seeders but never come.** Two causes, both said by the
+*Installation*:
+- Transmission must be able to write a download under way. linuxserver's image keeps
+  those in `/downloads/incomplete`, which this compose file does not give it: every
+  download would stop at its first piece. Ohara turns that folder off when it starts
+  (the downloads then go straight to the library's `.incoming`) and starts its own
+  downloads again.
+- Others must be able to reach Transmission. With its port closed from the internet,
+  Transmission can only download from sources whose own port is open, and a manga few
+  people share may never start. *Sharing* (⚠) then asks to forward the port (51413,
+  or `TORRENT_PORT`, TCP and UDP) from the router to this machine. Docker cannot do it
+  by itself (UPnP does not cross Docker's network, nor a Mac's Docker machine).
+
 After a `git pull`, `docker compose up -d --build` builds the image again.
 
 ### With your own Prowlarr and Transmission

@@ -59,12 +59,14 @@ services:
       - PUID=${PUID:-1000}
       - PGID=${PGID:-1000}
       - TZ=${TZ:-Europe/Paris}
+      # the port others reach it at: the same inside and out, or it tells them a wrong one
+      - PEERPORT=${TORRENT_PORT:-51413}
     volumes:
       - ./config/transmission:/config
       # the library where Ohara expects Transmission to see it (/data/manga/.incoming)
       - ${MANGA_DIR:-./manga}:/data/manga
     ports:
       - ${TRANSMISSION_PORT:-9091}:9091
-      - ${TORRENT_PORT:-51413}:51413
-      - ${TORRENT_PORT:-51413}:51413/udp
+      - ${TORRENT_PORT:-51413}:${TORRENT_PORT:-51413}
+      - ${TORRENT_PORT:-51413}:${TORRENT_PORT:-51413}/udp
     restart: unless-stopped

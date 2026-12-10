@@ -69,8 +69,10 @@ class FakeProwlarr:
 class Chart(unittest.TestCase):
     def test_a_fresh_prowlarr_is_set_up(self):
         p = FakeProwlarr()
-        done, login = nami.chart(p, "http://flaresolverr:8191/")
+        kept = []
+        done, login = nami.chart(p, "http://flaresolverr:8191/", keep_login=kept.append)
         self.assertEqual(done, ["login", "flaresolverr", "nyaasi", "knaben"])
+        self.assertEqual(kept, [login])
         self.assertEqual(p.host["authenticationMethod"], "forms")
         self.assertEqual(p.host["authenticationRequired"], "enabled")
         self.assertEqual(login, {"username": "ohara", "password": p.host["password"]})
@@ -124,6 +126,17 @@ class Chart(unittest.TestCase):
     def test_a_starter_prowlarr_does_not_know_is_skipped(self):
         p = FakeProwlarr()
         self.assertEqual(nami.chart(p, "", starters=("gone", "knaben"))[0], ["login", "knaben"])
+
+    def test_the_login_is_kept_even_if_the_rest_fails(self):
+        p = FakeProwlarr()
+        p.indexers = None  # Prowlarr stops answering after the login
+        kept = []
+        with self.assertRaises(KeyError):
+            original = p.get
+            p.get = lambda path, body: (_ for _ in ()).throw(KeyError(path)) if path == "/api/v1/indexerProxy" else original(path, body)
+            nami.chart(p, "http://flaresolverr:8191/", keep_login=kept.append)
+        self.assertEqual(kept[0]["username"], "ohara")
+        self.assertEqual(kept[0]["password"], p.host["password"])
 
     def test_a_login_refused_leaves_the_rest_to_do(self):
         p = FakeProwlarr()

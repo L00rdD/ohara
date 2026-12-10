@@ -533,3 +533,14 @@ test("an indexer's fields, drawn with what Prowlarr proposes", () => {
   assert.equal(Ohara.fieldControl({ type: "number", value: 5 }).value, "5");
   assert.equal(Ohara.fieldControl({ type: "textbox", value: "api.yggreborn.org" }).type, "text");
 });
+
+test("an advice of the installation, and words that take the detail", () => fr(() => {
+  const closed = Ohara.installCheck({ what: "peers", ok: false, why: "closed", detail: "51413", advice: true });
+  assert.equal(closed.title, "⚠ Partage");
+  assert.equal(closed.cls, "warn");
+  assert.match(closed.text, /port 51413 .*Redirige ce port/);
+  assert.doesNotMatch(closed.text, /TORRENT_PORT/);
+  assert.match(Ohara.installCheck({ what: "peers", ok: false, why: "closed", detail: "6881", advice: true }).text, /TORRENT_PORT/);
+  assert.match(Ohara.installCheck({ what: "transmission", ok: false, why: "incomplete", detail: "/downloads/incomplete" }).text, /incomplete/);
+  assert.equal(Ohara.installCheck({ what: "peers", ok: true, advice: true }).title, "✓ Partage");
+}));

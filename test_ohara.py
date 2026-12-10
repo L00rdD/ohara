@@ -2347,7 +2347,8 @@ class Installation(Library):
 
     def test_a_check_that_breaks_says_so(self):
         self.assertEqual(ohara.check("x", lambda: 1 / 0)["why"], "error")
-        self.assertEqual(ohara.check("x", lambda: None), {"what": "x", "ok": True, "why": "", "detail": ""})
+        self.assertEqual(ohara.check("x", lambda: None), {"what": "x", "ok": True, "why": "", "detail": "", "advice": False})
+        self.assertTrue(ohara.check("x", lambda: ("closed", "1"), advice=True)["advice"])
 
     def test_library(self):
         self.assertIsNone(ohara.library_ailment())
@@ -2366,48 +2367,133 @@ class Installation(Library):
             with mock.patch.object(ohara, "indexer_ids", return_value=[1]):
                 self.assertIsNone(ohara.prowlarr_ailment())
 
+    def fake_transmission(self, sees=("/data/manga/.incoming/" + ".ohara-probe",), incomplete="/data/incomplete", port_open=True):
+        """Transmission's RPC, kept in memory: the folders it sees, its settings, its port."""
+        t = {"session": {"incomplete-dir": incomplete, "incomplete-dir-enabled": bool(incomplete), "peer-port": 51413},
+             "sees": set(sees) | {"/data/incomplete"}, "started": [], "asked": []}
+
+        def rpc(method, args, timeout=30):
+            t["asked"].append(method)
+            if method == "free-space":
+                if args["path"] not in t["sees"]:
+                    raise RuntimeError("No such file or directory")
+                return {"path": args["path"]}
+            if method == "port-test":
+                return {"port-is-open": port_open}
+            if method == "session-set":
+                t["session"].update(args)
+                return {}
+            if method == "torrent-start":
+                t["started"] += args["ids"]
+                return {}
+            return dict(t["session"])
+        return t, rpc
+
     def test_transmission(self):
-        asked = []
+        t, rpc = self.fake_transmission()
 
         def sees(method, args, timeout=30):
-            asked.append(args["path"])
-            self.assertTrue((self.root / ".incoming" / ohara.PROBE).is_dir())
+            if method == "free-space" and args["path"].endswith(ohara.PROBE):
+                self.assertTrue((self.root / ".incoming" / ohara.PROBE).is_dir())
+            return rpc(method, args, timeout)
         with mock.patch.object(ohara, "rpc", side_effect=sees), mock.patch.object(ohara, "TRANSMISSION_INCOMING", "/data/manga/.incoming/"):
             self.assertIsNone(ohara.transmission_ailment())
-        self.assertEqual(asked, ["/data/manga/.incoming/" + ohara.PROBE])
         self.assertFalse((self.root / ".incoming" / ohara.PROBE).exists())
         for error, why in [(urllib.error.HTTPError("u", 401, "login", {}, None), "login"),
                            (urllib.error.HTTPError("u", 421, "host", {}, None), "unreachable"),
                            (RuntimeError("No such file or directory"), "elsewhere"),
-                           (RuntimeError("method name not recognized"), None),
                            (urllib.error.URLError("refused"), "unreachable")]:
             with mock.patch.object(ohara, "rpc", side_effect=error):
-                self.assertEqual((ohara.transmission_ailment() or [None])[0], why)
+                self.assertEqual(ohara.transmission_ailment()[0], why)
+
+    def test_a_transmission_too_old_to_ask_is_not_blamed(self):
+        old = [RuntimeError("method name not recognized"), {}]
+        with mock.patch.object(ohara, "rpc", side_effect=old):
+            self.assertIsNone(ohara.transmission_ailment())
+
+    def test_transmission_must_be_able_to_write_a_download_under_way(self):
+        t, rpc = self.fake_transmission(incomplete="/downloads/incomplete")
+        with mock.patch.object(ohara, "rpc", side_effect=rpc), mock.patch.object(ohara, "TRANSMISSION_INCOMING", "/data/manga/.incoming"):
+            self.assertEqual(ohara.transmission_ailment(), ("incomplete", "/downloads/incomplete"))
+        t, rpc = self.fake_transmission(incomplete="")  # no folder for downloads under way
+        with mock.patch.object(ohara, "rpc", side_effect=rpc), mock.patch.object(ohara, "TRANSMISSION_INCOMING", "/data/manga/.incoming"):
+            self.assertIsNone(ohara.transmission_ailment())
+
+    def test_a_folder_transmission_cannot_use_is_turned_off(self):
+        ohara.update_state(lambda st: st["downloads"].update(H1={"series": "N"}, H2={"series": "M"}))
+        t, rpc = self.fake_transmission(incomplete="/downloads/incomplete")
+        with mock.patch.object(ohara, "rpc", side_effect=rpc), mock.patch("builtins.print") as said:
+            self.assertTrue(ohara.transmission_pass())
+            self.assertTrue(ohara.transmission_pass())  # done once: nothing more to do
+        self.assertFalse(t["session"]["incomplete-dir-enabled"])
+        self.assertEqual(t["started"], ["H1", "H2"])  # Ohara's downloads, stopped on it, start again
+        said.assert_called_once()
+        self.assertIn("/downloads/incomplete", said.call_args[0][0])
+
+    def test_a_folder_transmission_can_use_is_kept(self):
+        t, rpc = self.fake_transmission(incomplete="/data/incomplete")  # as on a Pi with its /data
+        with mock.patch.object(ohara, "rpc", side_effect=rpc):
+            self.assertIsNone(ohara.free_incomplete_dir())
+        self.assertTrue(t["session"]["incomplete-dir-enabled"])
+        self.assertNotIn("session-set", t["asked"])
+        ohara.update_state(lambda st: st["downloads"].clear())
+        t, rpc = self.fake_transmission(incomplete="/downloads/incomplete")
+        with mock.patch.object(ohara, "rpc", side_effect=rpc):
+            self.assertEqual(ohara.free_incomplete_dir(), "/downloads/incomplete")
+        self.assertNotIn("torrent-start", t["asked"])  # no download to start again
+
+    def test_peers(self):
+        t, rpc = self.fake_transmission(port_open=True)
+        with mock.patch.object(ohara, "rpc", side_effect=rpc):
+            self.assertIsNone(ohara.peers_ailment())
+        t, rpc = self.fake_transmission(port_open=False)
+        with mock.patch.object(ohara, "rpc", side_effect=rpc):
+            self.assertEqual(ohara.peers_ailment(), ("closed", "51413"))
+        with mock.patch.object(ohara, "rpc", side_effect=RuntimeError("port-check service down")):
+            self.assertIsNone(ohara.peers_ailment())
 
     def test_health(self):
         ohara.update_state(lambda st: st["nami"].update(charted=5, done=["knaben"]))
         good = lambda: None
         with mock.patch.object(ohara, "library_ailment", good), mock.patch.object(ohara, "prowlarr_ailment", good), \
-                mock.patch.object(ohara, "transmission_ailment", lambda: ("elsewhere", "/x")):
+                mock.patch.object(ohara, "transmission_ailment", lambda: ("elsewhere", "/x")), \
+                mock.patch.object(ohara, "peers_ailment", lambda: ("closed", "51413")):
             h = ohara.health()
         self.assertFalse(h["ok"])
-        self.assertEqual([c["ok"] for c in h["checks"]], [True, True, False])
-        self.assertEqual(h["charted"], ["knaben"])
+        self.assertEqual([(c["what"], c["ok"], c["advice"]) for c in h["checks"]],
+                         [("library", True, False), ("prowlarr", True, False), ("transmission", False, False), ("peers", False, True)])
+        self.assertTrue(h["charted"])
+        with mock.patch.object(ohara, "library_ailment", good), mock.patch.object(ohara, "prowlarr_ailment", good), \
+                mock.patch.object(ohara, "transmission_ailment", good), mock.patch.object(ohara, "peers_ailment", lambda: ("closed", "51413")):
+            self.assertTrue(ohara.health()["ok"])  # a closed port is an advice, not something wrong
+        ohara.update_state(lambda st: st.update(nami={}))
+        with mock.patch.object(ohara, "install_checks", return_value=[]):
+            self.assertFalse(ohara.health()["charted"])
+            with mock.patch.object(ohara, "PROWLARR_SETUP", False):
+                self.assertTrue(ohara.health()["charted"])
         self.assertEqual(ohara.settings_page()["prowlarrPort"], "9696")
+
+    def prowlarr(self, indexers=({"name": "Knaben"},), proxies=({"implementation": "FlareSolverr"},)):
+        answers = {"/api/v1/indexer": list(indexers), "/api/v1/indexerProxy": list(proxies)}
+        return lambda method, path, body=None, timeout=60: answers[path]
 
     def test_nami_charts_once(self):
         self.assertEqual(ohara.prowlarr_login(), {})
         login = {"username": "ohara", "password": "pw"}
+        call = self.prowlarr()
         with mock.patch.object(ohara.nami, "chart", return_value=(["login", "knaben"], login)) as chart, mock.patch("builtins.print") as said, \
-                mock.patch.object(ohara, "prowlarr_call", return_value=[{"name": "Knaben"}]) as call:
-            ohara.nami_pass()
-            ohara.nami_pass()
-        chart.assert_called_once_with(call, ohara.FLARESOLVERR_URL)
+                mock.patch.object(ohara, "prowlarr_call", call):
+            self.assertTrue(ohara.nami_pass())
+            self.assertTrue(ohara.nami_pass())
+        chart.assert_called_once_with(call, ohara.FLARESOLVERR_URL, keep_login=ohara.keep_prowlarr_login)
+        ohara.keep_prowlarr_login({"username": "ohara", "password": "early"})
+        self.assertEqual(ohara.prowlarr_login()["password"], "early")
+        ohara.keep_prowlarr_login(login)
         self.assertEqual(ohara.load_state()["nami"]["done"], ["login", "knaben"])
         self.assertEqual(ohara.prowlarr_login(), login)
         said.assert_called_once()
         with mock.patch.object(ohara.nami, "chart", return_value=([], None)), mock.patch("builtins.print") as said, \
-                mock.patch.object(ohara, "prowlarr_call", return_value=[{"name": "Knaben"}]):
+                mock.patch.object(ohara, "prowlarr_call", call):
             ohara.update_state(lambda st: st.update(nami={}))
             ohara.nami_pass()
         said.assert_not_called()
@@ -2415,30 +2501,58 @@ class Installation(Library):
     def test_nami_tries_again_while_prowlarr_has_no_indexer(self):
         login = {"username": "ohara", "password": "pw"}
         with mock.patch.object(ohara.nami, "chart", side_effect=[(["login", "flaresolverr"], login), (["knaben"], None)]) as chart, \
-                mock.patch.object(ohara, "prowlarr_call", side_effect=[[], [{"name": "Knaben"}]]), mock.patch("builtins.print"):
-            ohara.nami_pass()  # Nyaa and Knaben did not answer
+                mock.patch("builtins.print"):
+            with mock.patch.object(ohara, "prowlarr_call", self.prowlarr(indexers=[])):
+                self.assertFalse(ohara.nami_pass())  # Nyaa and Knaben did not answer
             self.assertFalse(ohara.load_state()["nami"]["charted"])
-            ohara.nami_pass()  # the next start
-            ohara.nami_pass()
+            with mock.patch.object(ohara, "prowlarr_call", self.prowlarr()):
+                self.assertTrue(ohara.nami_pass())  # the next try
+                ohara.nami_pass()
         self.assertEqual(chart.call_count, 2)
         nami_state = ohara.load_state()["nami"]
         self.assertTrue(nami_state["charted"])
         self.assertEqual(nami_state["done"], ["login", "flaresolverr", "knaben"])
         self.assertEqual(nami_state["login"], login)  # the login made the first time is kept
 
-    def test_nami_waits_for_prowlarr_then_says_what_is_wrong(self):
-        tries = [OSError("not yet"), None]
-        bad = [{"what": "transmission", "ok": False, "why": "elsewhere", "detail": "/x"}, {"what": "library", "ok": True}]
-        with mock.patch.object(ohara, "nami_pass", side_effect=tries) as nami_pass, mock.patch.object(ohara.time, "sleep"), \
-                mock.patch.object(ohara, "install_checks", return_value=bad), mock.patch("builtins.print") as said:
+    def test_nami_waits_for_flaresolverr_until_her_last_try(self):
+        with mock.patch.object(ohara.nami, "chart", return_value=([], None)), mock.patch.object(ohara, "prowlarr_call", self.prowlarr(proxies=[])):
+            self.assertFalse(ohara.nami_pass())  # FlareSolverr still starting
+            self.assertTrue(ohara.nami_pass(last=True))
+        ohara.update_state(lambda st: st.update(nami={}))
+        with mock.patch.object(ohara.nami, "chart", return_value=([], None)), mock.patch.object(ohara, "prowlarr_call", self.prowlarr(proxies=[])), \
+                mock.patch.object(ohara, "FLARESOLVERR_URL", ""):
+            self.assertTrue(ohara.nami_pass())  # no FlareSolverr asked for
+
+    def test_until_done(self):
+        prowlarr = mock.Mock(side_effect=[OSError("not yet"), False, True])
+        transmission = mock.Mock(return_value=True)
+        with mock.patch.object(ohara.time, "sleep") as sleep:
+            ohara.until_done([prowlarr, transmission], tries=5)
+        self.assertEqual(prowlarr.call_count, 3)
+        transmission.assert_called_once_with(False)
+        self.assertEqual(sleep.call_count, 2)
+        never = mock.Mock(return_value=False)
+        with mock.patch.object(ohara.time, "sleep"):
+            ohara.until_done([never], tries=3)
+        self.assertEqual([c.args for c in never.call_args_list], [(False,), (False,), (True,)])  # told of its last try
+
+    def test_nami_loop_says_what_is_still_wrong_once_settled(self):
+        bad = [{"what": "transmission", "ok": False, "why": "elsewhere", "detail": "/x", "advice": False},
+               {"what": "peers", "ok": False, "why": "closed", "detail": "51413", "advice": True}]
+        good = [{"what": "library", "ok": True, "advice": False}]
+        with mock.patch.object(ohara, "until_done") as until, mock.patch.object(ohara.time, "sleep"), \
+                mock.patch.object(ohara, "install_checks", return_value=bad) as checks, mock.patch("builtins.print") as said:
             ohara.nami_loop(tries=5)
-        self.assertEqual(nami_pass.call_count, 2)
-        said.assert_called_once()
-        self.assertIn("transmission", said.call_args[0][0])
-        with mock.patch.object(ohara, "PROWLARR_SETUP", False), mock.patch.object(ohara, "nami_pass") as nami_pass, \
-                mock.patch.object(ohara, "install_checks", return_value=[]):
+        self.assertEqual(until.call_args[0], ([ohara.nami_pass, ohara.transmission_pass], 5))
+        self.assertEqual(checks.call_count, ohara.SETTLE_TRIES + 1)
+        self.assertEqual(said.call_count, 2)
+        self.assertIn("transmission", said.call_args_list[0][0][0])
+        with mock.patch.object(ohara, "until_done") as until, mock.patch.object(ohara, "PROWLARR_SETUP", False), \
+                mock.patch.object(ohara, "install_checks", side_effect=[bad, good]), mock.patch.object(ohara.time, "sleep"), \
+                mock.patch("builtins.print") as said:
             ohara.nami_loop()
-        nami_pass.assert_not_called()
+        self.assertEqual(until.call_args[0][0], [ohara.transmission_pass])
+        said.assert_not_called()  # it settled
 
     def test_routes(self):
         with mock.patch.object(ohara, "health", return_value={"ok": True}):

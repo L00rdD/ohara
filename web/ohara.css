@@ -320,6 +320,7 @@ button { font: inherit; color: inherit; }
 .install-check small.good { color: var(--muted); }
 .install-check b.good { color: var(--leaf); }
 .install-check b.bad { color: #f0907a; }
+.install-check b.warn, .install-check small.warn { color: var(--lantern); }
 .install-check .detail { grid-column: 2; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .langs { display: flex; gap: 10px; }
 

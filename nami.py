@@ -39,15 +39,17 @@ def refusal(body):
     return str(failures)
 
 
-def chart(call, flaresolverr_url="", starters=STARTERS):
+def chart(call, flaresolverr_url="", starters=STARTERS, keep_login=lambda login: None):
     """Sets up what a fresh Prowlarr lacks; returns what was done, and the login made
-    (None when Prowlarr had one)."""
+    (None when Prowlarr had one). The login is given to keep_login as soon as it is
+    made: were the rest to fail, Prowlarr would have it and not say it again."""
     done = []
     try:
         login = secure(call)
     except Refused:  # a Prowlarr that wants more than a login: the rest is set up all the same
         login = None
     if login:
+        keep_login(login)
         done.append("login")
     proxied = any(p.get("implementation") == "FlareSolverr" for p in call("GET", "/api/v1/indexerProxy"))
     if flaresolverr_url and not proxied and add_flaresolverr(call, flaresolverr_url, flaresolverr_tag(call)):

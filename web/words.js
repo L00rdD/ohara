@@ -355,7 +355,9 @@ const Words = (() => {
   function installCheck(c) {
     const title = W().installParts[c.what] || c.what;
     if (c.ok) return { title: "✓ " + title, text: W().installOk[c.what] || "", cls: "good", detail: "" };
-    return { title: "✗ " + title, text: W().installWhy[`${c.what}.${c.why}`] || W().installWhy.error, cls: "bad", detail: c.detail || "" };
+    const text = W().installWhy[`${c.what}.${c.why}`];
+    const said = { text: typeof text === "function" ? text(c.detail) : text || W().installWhy.error, detail: c.detail || "" };
+    return c.advice ? { title: "⚠ " + title, cls: "warn", ...said } : { title: "✗ " + title, cls: "bad", ...said };
   }
 
   // the indexers of Prowlarr's catalog whose name holds what is typed (the first 40)
