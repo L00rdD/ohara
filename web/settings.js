@@ -1,22 +1,15 @@
 // The settings: the readers, the interface's language, the style of spines, the lectern's ribbon,
-// Brook, Franky, and where
-// to search (Prowlarr's indexers). library.js gives what they change on the page.
+// Brook, Franky, where to search (Prowlarr's indexers, added and removed here, see
+// nami.js) and the installation's checks. library.js gives what they change on the page.
 const Settings = (() => {
-  const { $, el, button, api } = UI;
+  const { $, el, button, twice, api } = UI;
   const W = () => I18n.words();
   const { indexerNotes, lighterText } = Words;
   let ctx = { spineStyle: () => "tome", setSpineStyle: () => {}, setRibbon: () => {}, setLanguage: () => {}, closeSheet: () => {} };
 
   async function openSettings() {
     const sheet = $("settings");
-    const langs = el("div", "langs");
-    for (const [code, label] of [["fr", "🇫🇷 Français"], ["en", "🇬🇧 English"]]) {
-      const b = button(label, "button" + (I18n.get() === code ? " main" : ""), () => {
-        ctx.setLanguage(code);
-        openSettings();
-      });
-      langs.append(b);
-    }
+    const langs = languageChoices();
     const list = el("div", "", "…");
     sheet.replaceChildren(button("✕", "round close", () => ctx.closeSheet(sheet)), el("h2", "", W().settings),
       el("h3", "", W().readers), el("p", "note", W().readersHint), Readers.settingsBox(),
@@ -26,7 +19,7 @@ const Settings = (() => {
       el("h3", "", W().music), el("p", "note", W().brookHint), brookSwitch(),
       el("h3", "", W().lighterTitle), el("p", "note", W().frankyHint), ...frankySwitch(),
       el("h3", "", "Discord"), el("p", "note", W().discordHint), discordBox(),
-      indexersBox(list));
+      indexersBox(list), installFold());
     sheet.hidden = false;
     try {
       drawIndexers(list, await api("/api/indexers"));
@@ -35,14 +28,62 @@ const Settings = (() => {
     }
   }
 
-  // where to search: folded, it is seldom changed
-  function indexersBox(list) {
+  function languageChoices() {
+    const langs = el("div", "langs");
+    for (const [code, label] of [["fr", "🇫🇷 Français"], ["en", "🇬🇧 English"]]) {
+      langs.append(button(label, "button" + (I18n.get() === code ? " main" : ""), () => {
+        ctx.setLanguage(code);
+        openSettings();
+      }));
+    }
+    return langs;
+  }
+
+  // the login Nami made for Prowlarr, asked of Ohara and shown only when touched
+  function prowlarrLogin() {
+    const said = el("p", "note");
+    const show = button(W().prowlarrLoginShow, "button quiet small", async () => {
+      try {
+        const l = await api("/api/prowlarr/login");
+        said.textContent = l.username ? W().prowlarrLogin(l.username, l.password) : W().prowlarrLoginNone;
+      } catch (err) {
+        said.textContent = err.message;
+      }
+      show.remove();
+    });
+    said.append(show);
+    return said;
+  }
+
+  // where to search: folded, it is seldom changed; Prowlarr itself opened on the port
+  // it is published at
+  function indexersBox(list, open = false) {
     const box = el("details", "fold");
-    const add = el("a", "button", W().addIndexer);
-    add.href = `http://${location.hostname}:9696/`;
-    add.target = "_blank";
-    add.rel = "noopener";
-    box.append(el("summary", "", W().indexers), el("p", "note", W().indexersHint), list, add);
+    box.open = open;
+    const prowlarr = Nami.link(W().openProwlarr, `http://${location.hostname}:9696/`);
+    prowlarr.className = "button quiet";
+    api("/api/settings").then((st) => (prowlarr.href = `http://${location.hostname}:${st.prowlarrPort}/`), () => {});
+    const tools = el("div", "fold-tools");
+    const add = button(W().addIndexer, "button", () => {
+      tools.replaceWith(Nami.picker((all) => {
+        drawIndexers(list, all);
+        box.replaceWith(indexersBox(list, true));
+      }));
+    });
+    tools.append(add, prowlarr);
+    box.append(el("summary", "", W().indexers), el("p", "note", W().indexersHint), list, tools, prowlarrLogin());
+    return box;
+  }
+
+  // what Ohara needs, checked each time it is unfolded
+  function installFold() {
+    const box = el("details", "fold");
+    box.append(el("summary", "", W().installTitle), el("p", "note", W().installHint));
+    box.ontoggle = () => {
+      if (!box.open) return;
+      box.querySelector(".install")?.remove();
+      box.append(Nami.installBox());
+    };
     return box;
   }
 
@@ -81,7 +122,8 @@ const Settings = (() => {
       };
       box.dataset.name = ix.name;
       const notes = indexerNotes(ix);
-      row.append(box, el("b", "", ix.name), el("small", notes.bad ? "bad" : "", notes.text));
+      const remove = twice(W().removeIndexer, async () => drawIndexers(list, await api("/api/prowlarr/remove", { name: ix.name })), "button quiet small");
+      row.append(box, el("b", "", ix.name), el("small", notes.bad ? "bad" : "", notes.text), remove);
       return row;
     }));
   }

@@ -4,32 +4,39 @@
 #   - Transmission, which downloads the torrents.
 # Already running Prowlarr and Transmission? Use docker-compose.existing.yml instead.
 #
+# In a clone of the sources: `docker compose up -d` (Ohara's image is built from them
+# the first time; `--build` after an update), then open http://localhost:8585.
+# On its first start Ohara sets Prowlarr up (FlareSolverr, Nyaa and Knaben).
+#
 # Optional settings go in a .env file next to this one (see .env.example):
 #   MANGA_DIR  the library folder (default ./manga)
-#   PUID/PGID  the owner of that folder (default 1000, `id` on Linux tells yours)
+#   PUID/PGID  the owner of that folder (default 1000; `id` tells yours)
 #   TZ         the time zone (default Europe/Paris)
+#   OHARA_PORT, PROWLARR_PORT, TRANSMISSION_PORT, TORRENT_PORT  when one is taken
 services:
   ohara:
     build: .
-    container_name: ohara
     init: true
-    user: "${PUID:-1000}:${PGID:-1000}"
     environment:
+      - PUID=${PUID:-1000}
+      - PGID=${PGID:-1000}
       - TZ=${TZ:-Europe/Paris}
+      # for the settings' link to Prowlarr
+      - OHARA_PROWLARR_PORT=${PROWLARR_PORT:-9696}
       # Prowlarr's API key is read from its config.xml, mounted below: nothing to copy
     volumes:
       - ${MANGA_DIR:-./manga}:/manga
       - ./config/prowlarr:/config/prowlarr:ro
     ports:
-      - 8585:8585
+      - ${OHARA_PORT:-8585}:8585
     depends_on:
       - prowlarr
       - transmission
+      - flaresolverr
     restart: unless-stopped
 
   prowlarr:
     image: lscr.io/linuxserver/prowlarr:latest
-    container_name: prowlarr
     environment:
       - PUID=${PUID:-1000}
       - PGID=${PGID:-1000}
@@ -37,19 +44,17 @@ services:
     volumes:
       - ./config/prowlarr:/config
     ports:
-      - 9696:9696
+      - ${PROWLARR_PORT:-9696}:9696
     restart: unless-stopped
 
   flaresolverr:
     image: ghcr.io/flaresolverr/flaresolverr:latest
-    container_name: flaresolverr
     environment:
       - TZ=${TZ:-Europe/Paris}
     restart: unless-stopped
 
   transmission:
     image: lscr.io/linuxserver/transmission:latest
-    container_name: transmission
     environment:
       - PUID=${PUID:-1000}
       - PGID=${PGID:-1000}
@@ -59,7 +64,7 @@ services:
       # the library where Ohara expects Transmission to see it (/data/manga/.incoming)
       - ${MANGA_DIR:-./manga}:/data/manga
     ports:
-      - 9091:9091
-      - 51413:51413
-      - 51413:51413/udp
+      - ${TRANSMISSION_PORT:-9091}:9091
+      - ${TORRENT_PORT:-51413}:51413
+      - ${TORRENT_PORT:-51413}:51413/udp
     restart: unless-stopped

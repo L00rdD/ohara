@@ -7,11 +7,14 @@ services:
     build: .
     container_name: ohara
     init: true
-    user: "1000:1000"            # the owner of your library folder
     environment:
+      - PUID=1000                # the owner of your library folder
+      - PGID=1000
       - TZ=Europe/Paris
       - OHARA_PROWLARR_URL=http://prowlarr:9696
       - OHARA_PROWLARR_KEY=      # Prowlarr → Settings → General → API Key
+      # Ohara sets up a Prowlarr nobody has set up yet; 0 leaves yours alone entirely
+      - OHARA_PROWLARR_SETUP=1
       - OHARA_TRANSMISSION_URL=http://transmission:9091/transmission/rpc
       # where Transmission sees the incoming folder (the same disk as /manga)
       - OHARA_TRANSMISSION_DIR=/data/manga/.incoming

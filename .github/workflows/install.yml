@@ -1,0 +1,33 @@
+# Ohara installed from nothing with Docker, for real (tests/install.py): built from the
+# sources, as on anyone's machine, in four situations. A few minutes each time, so only
+# when what the installation is made of changes, or by hand (Actions → Install → Run).
+name: Install
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - Dockerfile
+      - entrypoint.sh
+      - docker-compose*.yml
+      - .env.example
+      - nami.py
+      - tests/install.py
+      - .github/workflows/install.yml
+  pull_request:
+    paths:
+      - Dockerfile
+      - entrypoint.sh
+      - docker-compose*.yml
+      - .env.example
+      - nami.py
+      - tests/install.py
+      - .github/workflows/install.yml
+  workflow_dispatch:
+
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tests/install.py

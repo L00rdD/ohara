@@ -351,6 +351,48 @@ const Words = (() => {
     return { text: notes.join(", "), bad: !ix.on || ix.failing };
   }
 
+  // a line of the settings' Installation: what it is, and all is well or what to do
+  function installCheck(c) {
+    const title = W().installParts[c.what] || c.what;
+    if (c.ok) return { title: "✓ " + title, text: W().installOk[c.what] || "", cls: "good", detail: "" };
+    return { title: "✗ " + title, text: W().installWhy[`${c.what}.${c.why}`] || W().installWhy.error, cls: "bad", detail: c.detail || "" };
+  }
+
+  // the indexers of Prowlarr's catalog whose name holds what is typed (the first 40)
+  function pickIndexers(all, typed, most = 40) {
+    const q = (typed || "").trim().toLowerCase();
+    return all.filter((ix) => !q || ix.name.toLowerCase().includes(q)).slice(0, most);
+  }
+
+  function indexerFacts(ix) {
+    return [ix.language, ix.privacy === "public" ? W().indexerPublic : W().indexerPrivate, ix.books && W().indexerBooks,
+      ix.added && W().indexerAdded].filter(Boolean).join(" · ");
+  }
+
+  // how a field of an indexer's form is drawn: a list of options, a box, or a text,
+  // number or password, filled with what Prowlarr proposes
+  function fieldControl(field) {
+    const shown = field.value === null || field.value === undefined ? "" : String(field.value);
+    if (field.type === "select") {
+      const options = (field.options || []).map((o) => ({ value: String(o.value), name: o.name, selected: String(o.value) === shown }));
+      return { tag: "select", type: "", options, checked: false, value: shown };
+    }
+    const type = { password: "password", number: "number", checkbox: "checkbox" }[field.type] || "text";
+    return { tag: "input", type, options: [], checked: type === "checkbox" && Boolean(field.value), value: type === "checkbox" ? "" : shown };
+  }
+
+  // what a field of an indexer's form sends to Prowlarr: a number, a box ticked, the
+  // option chosen (as Prowlarr gave it), or the text typed
+  function fieldValue(field, raw) {
+    if (field.type === "checkbox") return Boolean(raw);
+    if (field.type === "number") return raw === "" ? null : Number(raw);
+    if (field.type === "select") {
+      const option = (field.options || []).find((o) => String(o.value) === String(raw));
+      return option ? option.value : raw;
+    }
+    return raw;
+  }
+
   // what a key does: in a text field only Escape counts
   function keyAction(key, inField) {
     if (inField) return key === "Escape" ? "close" : null;
@@ -358,7 +400,7 @@ const Words = (() => {
   }
 
   return { answer, size, tomes, describe, readingState, eta, downloadState, spans, tomesWord, completeText, seriesFacts, nextToRead, readLabel, openUrl, lanternLevel,
-    spineLook, lecternState, lecternPages, plaqueText, selectionText, lanternFill, tileLook, moteStep, keyAction, indexerNotes, coverUrl, pageUrl, volumeName, volumeWord, spineColours, contents, spineDraw, downloadName, readCounts, upTo, lecternVolume, selectionActions, decorUrl, decorChoices, decorName, lighterText, bySeries, redrawn, keptLibrary, readerName, readerLook, readerCookie, whoReads };
+    spineLook, lecternState, lecternPages, plaqueText, selectionText, lanternFill, tileLook, moteStep, keyAction, indexerNotes, installCheck, pickIndexers, indexerFacts, fieldControl, fieldValue, coverUrl, pageUrl, volumeName, volumeWord, spineColours, contents, spineDraw, downloadName, readCounts, upTo, lecternVolume, selectionActions, decorUrl, decorChoices, decorName, lighterText, bySeries, redrawn, keptLibrary, readerName, readerLook, readerCookie, whoReads };
 })();
 
 if (typeof module !== "undefined") module.exports = Words;

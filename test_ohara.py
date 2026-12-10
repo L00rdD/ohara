@@ -967,7 +967,7 @@ class Reading(Library):
 
     def test_broken_state_file(self):
         (self.root / ".ohara" / "state.json").write_text("{")
-        self.assertEqual(ohara.load_state(), {"downloads": {}, "seeding": {}, "series": {}, "lookups": {}, "settings": {}, "spines": {}, "music": {}, "moods": {}, "franky": {}, "chapters": {}, "dismissed": {},
+        self.assertEqual(ohara.load_state(), {"downloads": {}, "seeding": {}, "series": {}, "lookups": {}, "settings": {}, "spines": {}, "music": {}, "moods": {}, "franky": {}, "chapters": {}, "dismissed": {}, "nami": {},
                                              "readers": {"1": {"name": "", "progress": {}}}})
 
 
@@ -1052,9 +1052,9 @@ class Http(Reading):
             self.assertEqual(self.call("POST", "/api/indexers", {"indexers": ["X"]})[0], 200)
         choose.assert_called_once_with(["X"])
         lighter = {"done": 0, "total": 3, "saved": 0}
-        self.assertEqual(json.loads(self.call("GET", "/api/settings")[2]), {"spines": "tome", "brook": True, "franky": False, "ribbon": True, "discord": False, "lighter": lighter})
+        self.assertEqual(json.loads(self.call("GET", "/api/settings")[2]), {"spines": "tome", "brook": True, "franky": False, "ribbon": True, "discord": False, "lighter": lighter, "prowlarrPort": "9696"})
         self.assertEqual(json.loads(self.call("POST", "/api/settings", {"spines": "sobre", "brook": False, "franky": False, "ribbon": False})[2]),
-                         {"spines": "sobre", "brook": False, "franky": False, "ribbon": False, "discord": False, "lighter": lighter})
+                         {"spines": "sobre", "brook": False, "franky": False, "ribbon": False, "discord": False, "lighter": lighter, "prowlarrPort": "9696"})
         self.assertEqual(self.call("GET", "/api/crop?vol=Naruto/Naruto%20T01.cbz")[0], 404)
         ohara.read_spine(self.root / "Naruto" / "Naruto T01.cbz")
         with mock.patch.object(ohara, "warm") as warm:
@@ -2281,13 +2281,201 @@ class Brook(Library):
         self.assertEqual(fake.call("GET", "/api/art?id=Frieren/cover.jpg")[2], b"jpg")
 
 
+class Installation(Library):
+    """Prowlarr asked through its API, the installation's checks and Nami's thread."""
+
+    call = Http.call
+
+    def setUp(self):
+        super().setUp()
+        ohara.schema_cache.clear()
+        self.addCleanup(ohara.schema_cache.clear)
+
+    def test_prowlarr_call(self):
+        sent = []
+
+        def fake(req, timeout=60):
+            sent.append((req.get_method(), req.full_url, req.data, req.headers.get("X-api-key")))
+            return FakeResponse(b'{"id": 3}' if req.data else b"")
+        with mock.patch.object(ohara, "prowlarr_key", return_value="K"), mock.patch("urllib.request.urlopen", side_effect=fake):
+            self.assertEqual(ohara.prowlarr_call("POST", "/api/v1/tag", {"label": "x"}), {"id": 3})
+            self.assertIsNone(ohara.prowlarr_call("DELETE", "/api/v1/indexer/3"))
+        self.assertEqual(sent[0], ("POST", ohara.PROWLARR_URL + "/api/v1/tag", b'{"label": "x"}', "K"))
+        self.assertEqual(sent[1][0], "DELETE")
+
+    def test_prowlarr_refusals(self):
+        refused = urllib.error.HTTPError("u", 400, "bad", {}, io.BytesIO(b'[{"errorMessage": "invalid api key"}]'))
+        with mock.patch.object(ohara, "prowlarr_key", return_value="K"), mock.patch("urllib.request.urlopen", side_effect=refused):
+            with self.assertRaisesRegex(ohara.nami.Refused, "invalid api key"):
+                ohara.prowlarr_call("POST", "/api/v1/indexer", {})
+        broken = urllib.error.HTTPError("u", 500, "broken", {}, io.BytesIO(b""))
+        with mock.patch.object(ohara, "prowlarr_key", return_value="K"), mock.patch("urllib.request.urlopen", side_effect=broken):
+            with self.assertRaises(urllib.error.HTTPError):
+                ohara.prowlarr_call("GET", "/api/v1/indexer")
+
+    def test_the_catalog_is_asked_once_an_hour(self):
+        schema = [{"name": "Knaben", "definitionName": "knaben", "fields": []}]
+        with mock.patch.object(ohara, "prowlarr_call", return_value=schema) as call:
+            ohara.indexer_schema()
+            ohara.indexer_schema()
+            self.assertEqual(call.call_count, 1)
+            ohara.schema_cache["at"] -= ohara.SCHEMA_KEPT + 1
+            ohara.indexer_schema()
+            self.assertEqual(call.call_count, 2)
+
+    def test_catalog_says_what_is_added(self):
+        schema = [{"name": "Knaben", "definitionName": "knaben", "fields": []}, {"name": "Nyaa.si", "definitionName": "nyaasi", "fields": []}]
+        answers = {"/api/v1/indexer": [{"name": "Knaben"}], "/api/v1/indexer/schema": schema}
+        with mock.patch.object(ohara, "prowlarr_call", side_effect=lambda m, path, body=None, timeout=60: answers[path]):
+            found = ohara.indexer_catalog()
+        self.assertEqual({i["name"]: i["added"] for i in found}, {"Knaben": True, "Nyaa.si": False})
+
+    def test_an_indexer_added_is_searched(self):
+        ohara.choose_indexers(["Knaben"])
+        listed = [{"name": "Knaben", "chosen": True}, {"name": "Nyaa.si", "chosen": False}]
+        with mock.patch.object(ohara, "indexer_schema", return_value=[]), \
+                mock.patch.object(ohara.nami, "add", return_value="Torrent9") as add, \
+                mock.patch.object(ohara, "indexers", return_value=listed):
+            self.assertEqual(ohara.add_indexer("torrent9", "not a dict"), listed)
+        add.assert_called_once_with(ohara.prowlarr_call, [], "torrent9", {})
+        self.assertEqual(ohara.chosen_indexers(), ["Knaben", "Torrent9"])
+
+    def test_remove_indexer(self):
+        with mock.patch.object(ohara.nami, "remove") as remove, mock.patch.object(ohara, "indexers", return_value=[]):
+            self.assertEqual(ohara.remove_indexer("Knaben"), [])
+        remove.assert_called_once_with(ohara.prowlarr_call, "Knaben")
+
+    def test_a_check_that_breaks_says_so(self):
+        self.assertEqual(ohara.check("x", lambda: 1 / 0)["why"], "error")
+        self.assertEqual(ohara.check("x", lambda: None), {"what": "x", "ok": True, "why": "", "detail": ""})
+
+    def test_library(self):
+        self.assertIsNone(ohara.library_ailment())
+        self.assertEqual(sorted(p.name for p in self.root.iterdir()), [".incoming"])
+        with mock.patch.object(Path, "write_bytes", side_effect=PermissionError(13, "Permission denied")):
+            self.assertEqual(ohara.library_ailment(), ("unwritable", f"{self.root}: Permission denied"))
+
+    def test_prowlarr(self):
+        with mock.patch.object(ohara, "PROWLARR_KEY", ""), mock.patch.object(ohara, "PROWLARR_CONFIG", str(self.root / "none.xml")):
+            self.assertEqual(ohara.prowlarr_ailment()[0], "nokey")
+        with mock.patch.object(ohara, "prowlarr_key", return_value="K"):
+            with mock.patch.object(ohara, "indexer_ids", side_effect=urllib.error.URLError("refused")):
+                self.assertEqual(ohara.prowlarr_ailment()[0], "unreachable")
+            with mock.patch.object(ohara, "indexer_ids", return_value=[]):
+                self.assertEqual(ohara.prowlarr_ailment(), ("noindexers", ", ".join(ohara.INDEXERS)))
+            with mock.patch.object(ohara, "indexer_ids", return_value=[1]):
+                self.assertIsNone(ohara.prowlarr_ailment())
+
+    def test_transmission(self):
+        asked = []
+
+        def sees(method, args, timeout=30):
+            asked.append(args["path"])
+            self.assertTrue((self.root / ".incoming" / ohara.PROBE).is_dir())
+        with mock.patch.object(ohara, "rpc", side_effect=sees), mock.patch.object(ohara, "TRANSMISSION_INCOMING", "/data/manga/.incoming/"):
+            self.assertIsNone(ohara.transmission_ailment())
+        self.assertEqual(asked, ["/data/manga/.incoming/" + ohara.PROBE])
+        self.assertFalse((self.root / ".incoming" / ohara.PROBE).exists())
+        for error, why in [(urllib.error.HTTPError("u", 401, "login", {}, None), "login"),
+                           (urllib.error.HTTPError("u", 421, "host", {}, None), "unreachable"),
+                           (RuntimeError("No such file or directory"), "elsewhere"),
+                           (RuntimeError("method name not recognized"), None),
+                           (urllib.error.URLError("refused"), "unreachable")]:
+            with mock.patch.object(ohara, "rpc", side_effect=error):
+                self.assertEqual((ohara.transmission_ailment() or [None])[0], why)
+
+    def test_health(self):
+        ohara.update_state(lambda st: st["nami"].update(charted=5, done=["knaben"]))
+        good = lambda: None
+        with mock.patch.object(ohara, "library_ailment", good), mock.patch.object(ohara, "prowlarr_ailment", good), \
+                mock.patch.object(ohara, "transmission_ailment", lambda: ("elsewhere", "/x")):
+            h = ohara.health()
+        self.assertFalse(h["ok"])
+        self.assertEqual([c["ok"] for c in h["checks"]], [True, True, False])
+        self.assertEqual(h["charted"], ["knaben"])
+        self.assertEqual(ohara.settings_page()["prowlarrPort"], "9696")
+
+    def test_nami_charts_once(self):
+        self.assertEqual(ohara.prowlarr_login(), {})
+        login = {"username": "ohara", "password": "pw"}
+        with mock.patch.object(ohara.nami, "chart", return_value=(["login", "knaben"], login)) as chart, mock.patch("builtins.print") as said, \
+                mock.patch.object(ohara, "prowlarr_call", return_value=[{"name": "Knaben"}]) as call:
+            ohara.nami_pass()
+            ohara.nami_pass()
+        chart.assert_called_once_with(call, ohara.FLARESOLVERR_URL)
+        self.assertEqual(ohara.load_state()["nami"]["done"], ["login", "knaben"])
+        self.assertEqual(ohara.prowlarr_login(), login)
+        said.assert_called_once()
+        with mock.patch.object(ohara.nami, "chart", return_value=([], None)), mock.patch("builtins.print") as said, \
+                mock.patch.object(ohara, "prowlarr_call", return_value=[{"name": "Knaben"}]):
+            ohara.update_state(lambda st: st.update(nami={}))
+            ohara.nami_pass()
+        said.assert_not_called()
+
+    def test_nami_tries_again_while_prowlarr_has_no_indexer(self):
+        login = {"username": "ohara", "password": "pw"}
+        with mock.patch.object(ohara.nami, "chart", side_effect=[(["login", "flaresolverr"], login), (["knaben"], None)]) as chart, \
+                mock.patch.object(ohara, "prowlarr_call", side_effect=[[], [{"name": "Knaben"}]]), mock.patch("builtins.print"):
+            ohara.nami_pass()  # Nyaa and Knaben did not answer
+            self.assertFalse(ohara.load_state()["nami"]["charted"])
+            ohara.nami_pass()  # the next start
+            ohara.nami_pass()
+        self.assertEqual(chart.call_count, 2)
+        nami_state = ohara.load_state()["nami"]
+        self.assertTrue(nami_state["charted"])
+        self.assertEqual(nami_state["done"], ["login", "flaresolverr", "knaben"])
+        self.assertEqual(nami_state["login"], login)  # the login made the first time is kept
+
+    def test_nami_waits_for_prowlarr_then_says_what_is_wrong(self):
+        tries = [OSError("not yet"), None]
+        bad = [{"what": "transmission", "ok": False, "why": "elsewhere", "detail": "/x"}, {"what": "library", "ok": True}]
+        with mock.patch.object(ohara, "nami_pass", side_effect=tries) as nami_pass, mock.patch.object(ohara.time, "sleep"), \
+                mock.patch.object(ohara, "install_checks", return_value=bad), mock.patch("builtins.print") as said:
+            ohara.nami_loop(tries=5)
+        self.assertEqual(nami_pass.call_count, 2)
+        said.assert_called_once()
+        self.assertIn("transmission", said.call_args[0][0])
+        with mock.patch.object(ohara, "PROWLARR_SETUP", False), mock.patch.object(ohara, "nami_pass") as nami_pass, \
+                mock.patch.object(ohara, "install_checks", return_value=[]):
+            ohara.nami_loop()
+        nami_pass.assert_not_called()
+
+    def test_routes(self):
+        with mock.patch.object(ohara, "health", return_value={"ok": True}):
+            self.assertEqual(json.loads(self.call("GET", "/api/health")[2]), {"ok": True})
+        self.assertEqual(json.loads(self.call("GET", "/api/ping")[2]), {"ok": True})
+        self.assertEqual(json.loads(self.call("GET", "/api/prowlarr/login")[2]), {})
+        with mock.patch.object(ohara, "indexer_catalog", return_value=[{"name": "Knaben"}]):
+            self.assertEqual(json.loads(self.call("GET", "/api/prowlarr/catalog")[2]), [{"name": "Knaben"}])
+        schema = [{"name": "Knaben", "definitionName": "knaben", "fields": []}]
+        with mock.patch.object(ohara, "indexer_schema", return_value=schema):
+            self.assertEqual(json.loads(self.call("GET", "/api/prowlarr/form?name=knaben")[2])["name"], "Knaben")
+            self.assertEqual(self.call("GET", "/api/prowlarr/form?name=nope")[0], 404)
+        with mock.patch.object(ohara, "add_indexer", return_value=[]) as add:
+            self.assertEqual(self.call("POST", "/api/prowlarr/add", {"name": "yggreborn-api", "values": {"passkey": "p"}})[0], 200)
+        add.assert_called_once_with("yggreborn-api", {"passkey": "p"})
+        with mock.patch.object(ohara, "add_indexer", side_effect=ohara.nami.Refused("invalid api key")):
+            code, _, body = self.call("POST", "/api/prowlarr/add", {"name": "yggreborn-api"})
+        self.assertEqual((code, json.loads(body)), (400, {"error": "invalid api key"}))
+        with mock.patch.object(ohara, "remove_indexer", return_value=[]) as remove:
+            self.call("POST", "/api/prowlarr/remove", {"name": "Knaben"})
+        remove.assert_called_once_with("Knaben")
+
+
 class Main(Library):
     def test_main_starts_the_watch_and_the_server(self):
         with mock.patch.object(ohara.threading, "Thread") as thread, mock.patch.object(ohara, "ThreadingHTTPServer") as server:
             ohara.main()
-        self.assertEqual(thread.return_value.start.call_count, 4)
+        self.assertEqual(thread.return_value.start.call_count, 5)
         server.return_value.serve_forever.assert_called_once()
         self.assertTrue((self.root / ".incoming").is_dir())
+
+    def test_an_unwritable_library_is_said_not_fatal(self):
+        with mock.patch.object(ohara.threading, "Thread"), mock.patch.object(ohara, "ThreadingHTTPServer") as server, \
+                mock.patch.object(Path, "mkdir", side_effect=PermissionError(13, "Permission denied")), mock.patch("builtins.print") as said:
+            ohara.main()
+        server.return_value.serve_forever.assert_called_once()
+        self.assertIn("not writable", said.call_args_list[0][0][0])
 
 
 if __name__ == "__main__":

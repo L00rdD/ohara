@@ -297,6 +297,30 @@ button { font: inherit; color: inherit; }
 .option b { font-weight: 600; }
 .option small { color: var(--muted); margin-left: auto; text-align: right; }
 .option small.bad { color: #f0907a; }
+.option .button.small { padding: 4px 10px; font-size: 13px; font-weight: 500; }
+.option .button.quiet, .fold-tools .button.quiet, .fold .note .button.quiet, .indexer-form .button.quiet { background: none; border-color: transparent; color: var(--muted); }
+/* Prowlarr from the settings (nami.js): the catalog of sites, a site's form, the installation */
+.fold-tools { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.picker { margin-top: 12px; max-width: 620px; }
+.picker input, .indexer-form input:not([type=checkbox]), .indexer-form select { width: 100%; box-sizing: border-box; padding: 10px 14px; border-radius: 12px;
+  border: 1px solid rgba(244,232,204,.2); background: rgba(20,12,6,.6); color: var(--text); font: inherit; }
+.picker-list { max-height: 50vh; overflow-y: auto; margin-top: 8px; }
+.option.pick { width: 100%; background: none; border-left: 0; border-right: 0; border-bottom: 0; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.option.pick:disabled { opacity: .5; cursor: default; }
+.indexer-form { max-width: 620px; margin-top: 12px; }
+.indexer-form h4 { font: 600 20px/1.2 var(--display); margin: 0 0 4px; }
+.indexer-form .field { display: flex; flex-direction: column; gap: 6px; margin: 14px 0; }
+.indexer-form .field .note { margin: 0; font-size: 13px; }
+.indexer-form .field:has(> input[type=checkbox]) { flex-direction: row-reverse; justify-content: flex-end; align-items: center; flex-wrap: wrap; }
+.indexer-form .field > input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--leaf); }
+.indexer-form .field a { color: var(--lantern); overflow-wrap: anywhere; }
+.indexer-form .button { margin-right: 8px; }
+.install-check { display: grid; grid-template-columns: 9.5em 1fr; gap: 4px 12px; align-items: baseline; }
+.install-check small { margin-left: 0; text-align: left; }
+.install-check small.good { color: var(--muted); }
+.install-check b.good { color: var(--leaf); }
+.install-check b.bad { color: #f0907a; }
+.install-check .detail { grid-column: 2; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .langs { display: flex; gap: 10px; }
 
 /* ---------- search: the catalogue drawer and its cards ---------- */

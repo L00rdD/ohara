@@ -33,6 +33,7 @@ import chapters  # noqa: E402
 import chopper  # noqa: E402
 import den_den  # noqa: E402
 import franky  # noqa: E402
+import nami  # noqa: E402
 import robin  # noqa: E402
 from names import (LANG_ORDER, chapter_range, guess_series, is_chapter, language, natural, norm, same_indexer,  # noqa: E402
                    safe_name, speed, tome_range, volume_label, volume_number, webtoon_pack)
@@ -49,6 +50,11 @@ PROWLARR_KEY = os.environ.get("OHARA_PROWLARR_KEY", "")
 PROWLARR_CONFIG = os.environ.get("OHARA_PROWLARR_CONFIG", "/config/prowlarr/config.xml")
 TRANSMISSION_USER = os.environ.get("OHARA_TRANSMISSION_USER", "")
 TRANSMISSION_PASSWORD = os.environ.get("OHARA_TRANSMISSION_PASSWORD", "")
+# Nami sets up a fresh Prowlarr (see nami.py): FlareSolverr's address as Prowlarr sees
+# it, and the port Prowlarr is opened at from a browser, for the settings' link
+FLARESOLVERR_URL = os.environ.get("OHARA_FLARESOLVERR_URL", "http://flaresolverr:8191/")
+PROWLARR_SETUP = os.environ.get("OHARA_PROWLARR_SETUP", "1") != "0"
+PROWLARR_PORT = os.environ.get("OHARA_PROWLARR_PORT", "9696")
 INDEXERS = [n.strip() for n in os.environ.get("OHARA_INDEXERS", "YggReborn,Nyaa.si,Knaben").split(",") if n.strip()]
 ANILIST = "https://graphql.anilist.co"
 FOLLOW_EVERY = float(os.environ.get("OHARA_FOLLOW_HOURS", "12")) * 3600
@@ -80,7 +86,7 @@ def load_state():
         state = json.loads((STATE_DIR / "state.json").read_text())
     except (OSError, ValueError):
         state = {}
-    for key in ("downloads", "seeding", "series", "lookups", "settings", "spines", "music", "moods", "franky", "chapters", "dismissed"):
+    for key in ("downloads", "seeding", "series", "lookups", "settings", "spines", "music", "moods", "franky", "chapters", "dismissed", "nami"):
         state.setdefault(key, {})
     if "readers" not in state:  # a state from before the readers: its reading is the first one's
         state["readers"] = {FIRST_READER: {"name": "", "progress": state.pop("progress", {})}}
@@ -311,6 +317,48 @@ def http_json(url, data=None, headers=None, timeout=60):
     req = urllib.request.Request(url, data=data, headers=headers or {})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.load(r)
+
+
+def prowlarr_call(method, path, body=None, timeout=60):
+    """Asks Prowlarr's API; a refusal (400) becomes nami.Refused, with Prowlarr's words."""
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(PROWLARR_URL + path, data=data, method=method,
+                                 headers={"X-Api-Key": prowlarr_key(), "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            raw = r.read()
+    except urllib.error.HTTPError as e:
+        if e.code == 400:
+            raise nami.Refused(nami.refusal(e.read())) from None
+        raise
+    return json.loads(raw) if raw else None
+
+
+SCHEMA_KEPT = 600  # seconds Prowlarr's catalog of indexers (6 MB) is kept, while one adds a site
+schema_cache = {}
+
+
+def indexer_schema():
+    if time.time() - schema_cache.get("at", 0) > SCHEMA_KEPT:
+        schema_cache.update(schema=prowlarr_call("GET", "/api/v1/indexer/schema", timeout=120), at=time.time())
+    return schema_cache["schema"]
+
+
+def indexer_catalog():
+    added = [i["name"] for i in prowlarr_call("GET", "/api/v1/indexer")]
+    return nami.catalog(indexer_schema(), added)
+
+
+def add_indexer(name, values):
+    """Adds an indexer from the settings, ticked at once: Ohara searches it."""
+    added = nami.add(prowlarr_call, indexer_schema(), name, values if isinstance(values, dict) else {})
+    choose_indexers([i["name"] for i in indexers() if i["chosen"]] + [added])
+    return indexers()
+
+
+def remove_indexer(name):
+    nami.remove(prowlarr_call, name)
+    return indexers()
 
 
 def chosen_indexers():
@@ -1131,6 +1179,113 @@ def read_spines(limit=10):
     return min(len(todo), limit)
 
 
+# ---------- the installation: what Ohara needs, checked, and a fresh Prowlarr set up ----------
+
+PROBE = ".ohara-probe"  # written to know a folder is writable, and asked of Transmission
+NAMI_RETRY = 10  # seconds between tries while Prowlarr starts
+NAMI_TRIES = 60
+
+
+def check(what, test):
+    """{"what", "ok", "why", "detail"}: test() gives None when all is well, or (why, detail)."""
+    try:
+        failed = test()
+    except Exception as e:
+        failed = ("error", str(e))
+    return {"what": what, "ok": not failed, "why": failed[0] if failed else "", "detail": failed[1] if failed else ""}
+
+
+def library_ailment():
+    """The library and its .incoming folder must take Ohara's files."""
+    for folder in (MANGA, INCOMING):
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / PROBE).write_bytes(b"")
+            (folder / PROBE).unlink()
+        except OSError as e:
+            return "unwritable", f"{folder}: {e.strerror}"
+    return None
+
+
+def prowlarr_ailment():
+    try:
+        key = prowlarr_key()
+    except (OSError, AttributeError):  # no config.xml, or no key in it
+        return "nokey", PROWLARR_CONFIG
+    try:
+        ids = indexer_ids(key)
+    except (OSError, ValueError) as e:
+        return "unreachable", f"{PROWLARR_URL}: {e}"
+    return None if ids else ("noindexers", ", ".join(chosen_indexers()))
+
+
+def transmission_ailment():
+    """Transmission must answer, and see the library's .incoming folder where Ohara
+    says it is: a folder made there is asked of it. When it does not, downloads
+    finish but never reach the library."""
+    probe = INCOMING / PROBE
+    probe.mkdir(parents=True, exist_ok=True)
+    try:
+        rpc("free-space", {"path": f"{TRANSMISSION_INCOMING.rstrip('/')}/{PROBE}"}, timeout=10)
+    except urllib.error.HTTPError as e:
+        return ("login" if e.code == 401 else "unreachable"), f"{TRANSMISSION_URL}: {e}"
+    except RuntimeError as e:  # it answered, without seeing the folder
+        if "not recognized" in str(e):  # a Transmission older than 2.80 cannot be asked: not checked
+            return None
+        return "elsewhere", f"{TRANSMISSION_INCOMING}: {e}"
+    except OSError as e:
+        return "unreachable", f"{TRANSMISSION_URL}: {e}"
+    finally:
+        shutil.rmtree(probe, ignore_errors=True)
+    return None
+
+
+def install_checks():
+    return [check("library", library_ailment), check("prowlarr", prowlarr_ailment), check("transmission", transmission_ailment)]
+
+
+def health():
+    """What the settings' Installation says, and /api/health for a script."""
+    checks = install_checks()
+    return {"ok": all(c["ok"] for c in checks), "checks": checks, "charted": load_state()["nami"].get("done")}
+
+
+def prowlarr_login():
+    """The login Nami made for Prowlarr, for the settings to show; {} when it was not hers."""
+    return load_state()["nami"].get("login") or {}
+
+
+def nami_pass():
+    """Nami sets Prowlarr up as soon as it answers (see nami.py). She is done once
+    Prowlarr has an indexer: sites that did not answer on the first day are tried again
+    at the next start."""
+    if load_state()["nami"].get("charted"):
+        return
+    done, login = nami.chart(prowlarr_call, FLARESOLVERR_URL)
+    charted = int(time.time()) if prowlarr_call("GET", "/api/v1/indexer") else 0
+
+    def keep(state):
+        kept = state["nami"]
+        state["nami"] = {"charted": charted, "done": kept.get("done", []) + done, "login": login or kept.get("login")}
+    update_state(keep)
+    if done:
+        print("Nami set Prowlarr up: " + ", ".join(done), flush=True)
+
+
+def nami_loop(tries=NAMI_TRIES):
+    """Prowlarr may start after Ohara: Nami tries until it answers, then what is not
+    right with the installation is said in the log (docker logs ohara)."""
+    for _ in range(tries if PROWLARR_SETUP else 0):
+        try:
+            nami_pass()
+            break
+        except Exception:
+            time.sleep(NAMI_RETRY)
+    for c in install_checks():
+        if not c["ok"]:
+            print(f"Installation: {c['what']} is not right ({c['why']}): {c['detail']}", flush=True)
+
+
 def settings():
     st = load_state()["settings"]
     return {"spines": st.get("spines", "tome"), "brook": st.get("brook", True), "franky": st.get("franky", False),
@@ -1138,8 +1293,9 @@ def settings():
 
 
 def settings_page():
-    """The settings, and how far Franky has gone through the library."""
-    return {**settings(), "lighter": franky_progress()}
+    """The settings, how far Franky has gone through the library, and the port Prowlarr
+    is opened at."""
+    return {**settings(), "lighter": franky_progress(), "prowlarrPort": PROWLARR_PORT}
 
 
 def set_settings(changes):
@@ -2249,6 +2405,8 @@ class Handler(BaseHTTPRequestHandler):
         except KeyError as e:
             # a body may be left unread: the connection is not kept
             self.send(404, {"error": str(e)}, extra={"Connection": "close"})
+        except nami.Refused as e:  # Prowlarr's words, for the settings to show
+            self.send(400, {"error": str(e)}, extra={"Connection": "close"})
         except NoReader:  # the page asks who reads
             self.send(401, {"error": "reader"}, extra={"Connection": "close"})
         except Exception as e:
@@ -2374,6 +2532,11 @@ def post_complete(h):
 def post_indexers(h):
     choose_indexers(h.body()["indexers"])
     h.send(200, indexers())
+
+
+def post_add_indexer(h):
+    body = h.body()
+    h.send(200, add_indexer(body["name"], body.get("values")))
 
 
 def get_crop(h):
@@ -2514,14 +2677,24 @@ GET_ROUTES = {
     "/api/track": get_track,
     "/api/art": get_art,
     "/api/settings": lambda h: h.send(200, settings_page()),
+    "/api/health": lambda h: h.send(200, health()),
+    "/api/ping": lambda h: h.send(200, {"ok": True}),
+    "/api/prowlarr/catalog": lambda h: h.send(200, indexer_catalog()),
+    "/api/prowlarr/login": lambda h: h.send(200, prowlarr_login()),
+    "/api/prowlarr/form": lambda h: h.send(200, nami.form(nami.definition(indexer_schema(), h.query()["name"]))),
     "/api/status.json": lambda h: h.send(200, status(h.reader()), extra={"Access-Control-Allow-Origin": "*"}),
 }
-POST_ROUTES = {"/api/grab": post_grab, "/api/follow": post_follow, "/api/webtoon": post_webtoon, "/api/complete": post_complete, "/api/progress": post_progress, "/api/indexers": post_indexers, "/api/settings": post_settings, "/api/music": post_music, "/api/mood": post_mood, "/api/read": post_read, "/api/decor": post_decor, "/api/decor/image": post_decor_image, "/api/ailments/treat": post_treat, "/api/ailments/dismiss": post_dismiss, "/api/cancel": post_cancel, "/api/discord": post_discord, "/api/another": post_another, "/api/readers": post_readers, "/api/add": post_add}
+POST_ROUTES = {"/api/grab": post_grab, "/api/follow": post_follow, "/api/webtoon": post_webtoon, "/api/complete": post_complete, "/api/progress": post_progress, "/api/indexers": post_indexers, "/api/settings": post_settings, "/api/music": post_music, "/api/mood": post_mood, "/api/read": post_read, "/api/decor": post_decor, "/api/decor/image": post_decor_image, "/api/ailments/treat": post_treat, "/api/ailments/dismiss": post_dismiss, "/api/cancel": post_cancel, "/api/discord": post_discord, "/api/another": post_another, "/api/readers": post_readers, "/api/add": post_add,
+               "/api/prowlarr/add": post_add_indexer,
+               "/api/prowlarr/remove": lambda h: h.send(200, remove_indexer(h.body()["name"]))}
 
 
 def main():
-    MANGA.mkdir(parents=True, exist_ok=True)
-    INCOMING.mkdir(parents=True, exist_ok=True)
+    try:
+        INCOMING.mkdir(parents=True, exist_ok=True)
+    except OSError as e:  # served all the same: the settings' Installation says what is wrong
+        print(f"Installation: the library is not writable ({e}); give {MANGA} to PUID/PGID", flush=True)
+    threading.Thread(target=nami_loop, daemon=True).start()
     threading.Thread(target=refresh_meta, daemon=True).start()
     threading.Thread(target=watch, daemon=True).start()
     threading.Thread(target=franky_loop, daemon=True).start()

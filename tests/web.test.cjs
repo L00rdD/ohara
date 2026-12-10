@@ -487,3 +487,49 @@ test("every word of the adding sheet in both languages", () => {
   assert.equal(fr(() => I18n.words().addGo(3)), "Ajouter les 3 tomes");
   assert.equal(en(() => I18n.words().addDone(1)), "1 volume added.");
 });
+
+test("the installation's checks say what to do", () => fr(() => {
+  assert.deepEqual(Ohara.installCheck({ what: "library", ok: true, detail: "x" }), { title: "✓ Bibliothèque", text: "Ohara y range les tomes.", cls: "good", detail: "" });
+  const elsewhere = Ohara.installCheck({ what: "transmission", ok: false, why: "elsewhere", detail: "/data" });
+  assert.equal(elsewhere.title, "✗ Transmission");
+  assert.equal(elsewhere.cls, "bad");
+  assert.equal(elsewhere.detail, "/data");
+  assert.match(elsewhere.text, /OHARA_TRANSMISSION_DIR/);
+  assert.equal(Ohara.installCheck({ what: "prowlarr", ok: false, why: "weird" }).text, "Erreur inattendue.");
+  assert.equal(Ohara.installCheck({ what: "prowlarr", ok: false, why: "weird" }).detail, "");
+  assert.equal(Ohara.installCheck({ what: "other", ok: true }).title, "✓ other");
+  assert.equal(Ohara.installCheck({ what: "other", ok: true }).text, "");
+  assert.equal(en(() => Ohara.installCheck({ what: "prowlarr", ok: false, why: "noindexers" }).text), "No indexer is ticked and on: add one below.");
+}));
+
+test("Prowlarr's catalog, filtered as one types", () => fr(() => {
+  const all = [{ name: "Nyaa.si" }, { name: "YggReborn (API)" }, { name: "Knaben" }];
+  assert.deepEqual(Ohara.pickIndexers(all, "  ygg ").map((i) => i.name), ["YggReborn (API)"]);
+  assert.equal(Ohara.pickIndexers(all, "").length, 3);
+  assert.equal(Ohara.pickIndexers(all, undefined, 2).length, 2);
+  assert.equal(Ohara.indexerFacts({ language: "fr-FR", privacy: "private", books: true, added: false }), "fr-FR · compte requis · livres");
+  assert.equal(Ohara.indexerFacts({ language: "", privacy: "public", books: false, added: true }), "public · déjà ajouté");
+}));
+
+test("an indexer's fields, as Prowlarr wants them", () => {
+  assert.equal(Ohara.fieldValue({ type: "checkbox" }, 1), true);
+  assert.equal(Ohara.fieldValue({ type: "number" }, "12"), 12);
+  assert.equal(Ohara.fieldValue({ type: "number" }, ""), null);
+  const select = { type: "select", options: [{ value: 0, name: "No" }, { value: 2, name: "Trusted" }] };
+  assert.strictEqual(Ohara.fieldValue(select, "2"), 2);
+  assert.equal(Ohara.fieldValue(select, "9"), "9");
+  assert.equal(Ohara.fieldValue({ type: "select" }, "x"), "x");
+  assert.equal(Ohara.fieldValue({ type: "password" }, "pw"), "pw");
+});
+
+test("an indexer's fields, drawn with what Prowlarr proposes", () => {
+  const select = Ohara.fieldControl({ type: "select", value: 2, options: [{ value: 0, name: "No" }, { value: 2, name: "Trusted" }] });
+  assert.equal(select.tag, "select");
+  assert.deepEqual(select.options, [{ value: "0", name: "No", selected: false }, { value: "2", name: "Trusted", selected: true }]);
+  assert.deepEqual(Ohara.fieldControl({ type: "select" }).options, []);
+  assert.deepEqual(Ohara.fieldControl({ type: "checkbox", value: true }), { tag: "input", type: "checkbox", options: [], checked: true, value: "" });
+  assert.equal(Ohara.fieldControl({ type: "checkbox", value: false }).checked, false);
+  assert.deepEqual(Ohara.fieldControl({ type: "password", value: null }), { tag: "input", type: "password", options: [], checked: false, value: "" });
+  assert.equal(Ohara.fieldControl({ type: "number", value: 5 }).value, "5");
+  assert.equal(Ohara.fieldControl({ type: "textbox", value: "api.yggreborn.org" }).type, "text");
+});

@@ -163,32 +163,44 @@ each in its own container.
   sites behind Cloudflare, as YggReborn is.
 - [Transmission](https://transmissionbt.com/) downloads the torrents.
 
-All you need is [Docker](https://docs.docker.com/get-docker/) (Docker Desktop on
-Windows and macOS): `docker-compose.yml` brings the three along.
+All you need is [Docker](https://docs.docker.com/get-docker/) (Docker Desktop,
+OrbStack or colima on a Mac): `docker-compose.yml` brings the three along, and builds
+Ohara's image from the sources, on your machine (Intel or ARM alike).
 
 ### From nothing
 
-1. Get Ohara, and say where the library goes if not in `./manga`:
+1. Get Ohara and start it (the first start builds the image, a few minutes):
 
    ```bash
    git clone https://github.com/L00rdD/ohara.git
    cd ohara
-   cp .env.example .env    # MANGA_DIR, PUID/PGID (the folder's owner), TZ
-   docker compose up -d --build
+   docker compose up -d
    ```
 
-2. Set up Prowlarr, at `http://<host>:9696`, once:
-   - it first asks for a login to create;
-   - *Settings → Indexers → ＋ → FlareSolverr*: host `http://flaresolverr:8191`, tag
-     `flaresolverr`;
-   - *Indexers → Add Indexer*: the sites to search, at least one that files manga
-     under *Books*. For French volumes, YggReborn (give it the `flaresolverr` tag);
-     Nyaa.si and Knaben for the rest. Each asks for what it needs (some want an
-     account on the site).
+2. Open Ohara at `http://localhost:8585` (or `http://<host>:8585`). That is all: on
+   its first start Ohara sets Prowlarr up itself (a login, FlareSolverr, and Nyaa.si
+   and Knaben, two public sites that need no account), reads Prowlarr's API key from
+   its configuration, and Transmission already sees the library.
 
-3. Open Ohara at `http://<host>:8585`. Prowlarr's API key is read from its own
-   configuration, and Transmission already sees the library: there is nothing else to
-   set. Its settings say whether each indexer answers.
+The library goes in `./manga`. A `.env` file next to the compose file changes what
+differs on your machine (see `.env.example`): `MANGA_DIR` for another folder,
+`PUID`/`PGID` for its owner (`id -u`, `id -g`), and the ports when one is already
+taken (`OHARA_PORT`, `PROWLARR_PORT`, `TRANSMISSION_PORT`, `TORRENT_PORT`).
+
+**Where to search.** The settings (⚙) list Prowlarr's indexers, tick those Ohara
+searches, and *Add an indexer* picks a site from Prowlarr's whole catalog, with the
+form it asks for (a passkey for YggReborn, the French one, with an account on the
+site); Prowlarr tries the site first and says why when it refuses it. Each indexer
+added from there goes through FlareSolverr when a site is behind Cloudflare. Prowlarr
+itself is a link away, its login (made by Ohara) written beside it.
+
+**When something is wrong.** The settings' *Installation* checks what Ohara needs:
+the library folder it must write in, Prowlarr and its indexers, and Transmission
+seeing the library's `.incoming` folder (a folder is made there and Transmission asked
+about it). Each failure says what to change. The same checks are at `/api/health`,
+and in the log at start (`docker compose logs ohara`).
+
+After a `git pull`, `docker compose up -d --build` builds the image again.
 
 ### With your own Prowlarr and Transmission
 
@@ -199,8 +211,13 @@ Windows and macOS): `docker-compose.yml` brings the three along.
    both containers and set `OHARA_TRANSMISSION_DIR` to the path Transmission uses.
    This is the step most often missed: when it is wrong, downloads finish but never
    reach the library.
-3. `docker compose -f docker-compose.existing.yml up -d --build`, then open
-   `http://<host>:8585`.
+3. `docker compose -f docker-compose.existing.yml up -d`, then open
+   `http://<host>:8585`; its settings' *Installation* says whether Ohara reaches both,
+   and whether Transmission sees the library.
+
+On a Prowlarr nobody has set up yet (no login made), Ohara sets it up as from
+nothing; one already set up is left as it is, and `OHARA_PROWLARR_SETUP=0` leaves it
+alone in any case.
 
 | Variable | Default | |
 | :--- | :--- | :--- |
@@ -218,6 +235,10 @@ Windows and macOS): `docker-compose.yml` brings the three along.
 | `OHARA_DISCORD_LANG` | `fr` | `en` for Discord messages in English. |
 | `OHARA_DISCORD_NAME` | | The name its messages are signed with; without it, the name and picture given to the webhook in Discord. |
 | `OHARA_PORT` | `8585` | |
+| `OHARA_PROWLARR_SETUP` | `1` | `0`: Ohara never sets Prowlarr up, even a fresh one. |
+| `OHARA_FLARESOLVERR_URL` | `http://flaresolverr:8191/` | FlareSolverr as Prowlarr sees it, given to a fresh Prowlarr. |
+| `OHARA_PROWLARR_PORT` | `9696` | The port Prowlarr is opened at from a browser, for the settings' link. |
+| `PUID`, `PGID` | `1000` | The owner of the library: Ohara runs as them, and gives them the library's folders when Docker made them for root. |
 
 Ohara fetches each `.torrent` itself and hands it to Transmission, so it works when
 Transmission sits behind a VPN that cannot reach Prowlarr.
@@ -247,7 +268,9 @@ one its `ohara-reader` cookie names), for a dashboard card.
 The page itself uses `/api/search`, `/api/library`, `/api/grab`, `/api/complete`,
 `/api/follow`, `/api/pages`, `/api/page`, `/api/cover`, `/api/file`,
 `/api/progress`, `/api/read`, `/api/readers`, `/api/add` (a volume sent by hand, its
-bytes as the body), `/api/shelf` and `/api/cancel`; those about reading
+bytes as the body), `/api/shelf`, `/api/cancel`, and `/api/prowlarr/*` (the
+settings' indexers); `/api/health` says what is wrong with the installation, and
+`/api/ping` that Ohara answers (Docker's healthcheck). Those about reading
 answer 401 when, among several readers, the `ohara-reader` cookie names none.
 
 ## Development
@@ -258,17 +281,29 @@ and JavaScript for the pages: `i18n.js` (the words in French and English),
 rotunda's geometry and what each bay holds), `library.js` (the page),
 `robin.py` (what a spine needs, read from a cover), `franky.py` (a volume rebuilt
 lighter), `chapters.py` (the chapters of each volume, from Wikipedia), `chopper.py` and
-`ailments_*.py` (what ails the library, and the remedies), `den_den.py` (Discord), `brook.py` (which soundtrack,
+`ailments_*.py` (what ails the library, and the remedies), `den_den.py` (Discord),
+`nami.py` and `nami.js` (Prowlarr set up on a fresh install, and its indexers from the
+settings), `brook.py` (which soundtrack,
 and the titles of its tracks), `ui.js`, `search.js` and `settings.js` (the drawer of
 the search and the settings), `music.js` and `player.js` (the reader's music), `sheet.js` (a series' sheet),
 `adding.js` (volumes added by hand), `eyecatch.js` (the eyecatches, Ohara's own in
 `web/eyecatches/`), `reader.js` (the reader).
 
 ```bash
-python3 -m unittest test_ohara.py   # the server, without Prowlarr, Transmission or a socket
-node --test tests/                  # words.js, rotunda.js, reader.js
+python3 -m unittest discover -p 'test_*.py'  # the server, without Prowlarr, Transmission or a socket
+node --test tests/                           # words.js, rotunda.js, reader.js
+python3 tests/install.py                     # Ohara installed from nothing with Docker, for real
 OHARA_MANGA=/tmp/manga python3 ohara.py
 ```
+
+`tests/install.py` installs Ohara as someone who has only Docker would, in a new
+folder each time, from a copy of the sources as a clone gives them: with nothing
+else, with a `.env` of one's own ids and a library elsewhere, with a library folder
+belonging to root, and with a `user:` set in the compose file. Each install must come up, pass every check of the settings' *Installation*,
+have Prowlarr set up, search, add and remove an indexer from the settings, and come
+back from a restart unchanged. GitHub runs it (`install.yml`) when what the
+installation is made of changes (Dockerfile, compose files, `nami.py`…), and by hand
+from Actions; the tests run on every push.
 
 ## Credits
 
