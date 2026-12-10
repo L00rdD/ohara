@@ -20,7 +20,7 @@ jobs:
         with:
           node-version: "22"
       - run: sudo apt-get install -y --no-install-recommends 7zip libarchive-tools
-      - run: pip install pillow
+      - run: pip install pillow https://github.com/L00rdD/franky/archive/refs/tags/v0.1.0.tar.gz
       - run: python -m unittest discover -p 'test_*.py'
       - run: node --test tests/*.test.cjs
 

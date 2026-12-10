@@ -275,12 +275,12 @@ answer 401 when, among several readers, the `ohara-reader` cookie names none.
 
 ## Development
 
-Python 3 with only the standard library, plus Pillow for the covers; plain HTML, CSS
+Python 3 with only the standard library, plus Pillow for the covers and
+[Franky](https://github.com/L00rdD/franky) (volumes rebuilt lighter, shared with other projects); plain HTML, CSS
 and JavaScript for the pages: `i18n.js` (the words in French and English),
 `words.js` (what is said and shown, decided from the data), `rotunda.js` (the
 rotunda's geometry and what each bay holds), `library.js` (the page),
-`robin.py` (what a spine needs, read from a cover), `franky.py` (a volume rebuilt
-lighter), `chapters.py` (the chapters of each volume, from Wikipedia), `chopper.py` and
+`robin.py` (what a spine needs, read from a cover), `chapters.py` (the chapters of each volume, from Wikipedia), `chopper.py` and
 `ailments_*.py` (what ails the library, and the remedies), `den_den.py` (Discord),
 `nami.py` and `nami.js` (Prowlarr set up on a fresh install, and its indexers from the
 settings), `brook.py` (which soundtrack,

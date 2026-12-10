@@ -1,7 +1,7 @@
 # Ohara: Python with Pillow (covers), 7-Zip and bsdtar (to turn .cbr into .cbz), and
 # su-exec, to start as root only long enough to hand the library to PUID:PGID
 FROM python:3.13-alpine
-RUN apk add --no-cache 7zip libarchive-tools su-exec && pip install --no-cache-dir pillow
+RUN apk add --no-cache 7zip libarchive-tools su-exec && pip install --no-cache-dir pillow https://github.com/L00rdD/franky/archive/refs/tags/v0.1.0.tar.gz
 WORKDIR /app
 COPY entrypoint.sh /entrypoint.sh
 COPY *.py ./

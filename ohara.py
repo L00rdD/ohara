@@ -32,7 +32,7 @@ import brook  # noqa: E402
 import chapters  # noqa: E402
 import chopper  # noqa: E402
 import den_den  # noqa: E402
-import franky  # noqa: E402
+from franky import volumes as franky  # noqa: E402  (the franky library: github.com/L00rdD/franky)
 import nami  # noqa: E402
 import robin  # noqa: E402
 from names import (LANG_ORDER, chapter_range, guess_series, is_chapter, language, natural, norm, same_indexer,  # noqa: E402
@@ -1332,7 +1332,7 @@ def franky_next(state):
 
 
 def franky_one():
-    """Rebuilds the next volume lighter (see franky.py) and notes its sizes before and
+    """Rebuilds the next volume lighter (see the franky library) and notes its sizes before and
     after; a volume he fails on is noted too, not to be tried again. False when there
     is none left."""
     path = franky_next(load_state())
