@@ -146,7 +146,8 @@ Tree of Knowledge.
 - **On Discord.** With a channel's webhook, pasted in the settings (a test message is
   posted at once) or set in `OHARA_DISCORD_WEBHOOK`, the Den Den
   Mushi says there when tomes come in (« 3 tomes de Naruto arrivés : T12 à T14 », with
-  the cover and a link) and when following a series sends for new ones.
+  the cover and a link) and when following a series sends for new ones. The tomes that
+  come in can also be told to a phone notifier, as JSON posted to `OHARA_NOTIFY_URL`.
 - **French or English.** The flag in the header switches the interface; the choice
   is kept in the browser.
 - **Settings.** Where to search: Prowlarr's indexers, each with its state (failing,
@@ -247,6 +248,7 @@ alone in any case.
 | `OHARA_URL` | | The address Ohara is reached at (`http://<host>:8585`), for the links of its Discord messages. |
 | `OHARA_DISCORD_LANG` | `fr` | `en` for Discord messages in English. |
 | `OHARA_DISCORD_NAME` | | The name its messages are signed with; without it, the name and picture given to the webhook in Discord. |
+| `OHARA_NOTIFY_URL` | | An address Ohara also POSTs to when tomes come in, for a service that tells phones: JSON `{"title": "2 tomes de One Piece arrivés", "body": "T3 et T7", "url": "<OHARA_URL>/#One%20Piece"}` (`url` only when Ohara's address is known), in the language of `OHARA_DISCORD_LANG`. Works with or without Discord. |
 | `OHARA_PORT` | `8585` | |
 | `OHARA_PROWLARR_SETUP` | `1` | `0`: Ohara never sets Prowlarr up, even a fresh one. |
 | `OHARA_FLARESOLVERR_URL` | `http://flaresolverr:8191/` | FlareSolverr as Prowlarr sees it, given to a fresh Prowlarr. |

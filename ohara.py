@@ -67,6 +67,9 @@ DISCORD_WEBHOOK = os.environ.get("OHARA_DISCORD_WEBHOOK", "")
 OHARA_URL = os.environ.get("OHARA_URL", "").rstrip("/")
 DISCORD_LANG = "en" if os.environ.get("OHARA_DISCORD_LANG") == "en" else "fr"
 DISCORD_NAME = os.environ.get("OHARA_DISCORD_NAME", "")  # else the webhook's own name
+# an address also told, as JSON, of the tomes that come in (a phone notifier), in the
+# same language: {"title", "body", "url"}; empty, nothing is sent
+NOTIFY_URL = os.environ.get("OHARA_NOTIFY_URL", "")
 
 IMAGE = re.compile(r"\.(jpe?g|png|webp|gif|avif)$", re.I)
 READABLE = (".cbz", ".zip")
@@ -792,7 +795,8 @@ def check_downloads():
 
 def file_download(torrent_hash, d):
     """Files one finished download by copy (or hard link), leaving its torrent seeding
-    until Transmission is done with it; the tomes that came in are said on Discord."""
+    until Transmission is done with it; the tomes that came in are said on Discord, and
+    to OHARA_NOTIFY_URL."""
     source = INCOMING / d["folder"]
     if d.get("kind") == "ost":
         import_music(source, d["series"], keep=True)
@@ -802,6 +806,7 @@ def file_download(torrent_hash, d):
         came = sorted(owned_numbers(MANGA / d["series"]) - before)
         if came:
             tell(den_den.arrived, d["series"], came)
+            notify(d["series"], came)
     update_state(lambda s: seed_on(s, torrent_hash, d))
 
 
@@ -1068,6 +1073,16 @@ def tell(message, series, what):
     cover = (load_state()["lookups"].get(norm(series)) or {}).get("cover")
     link = f"{address}/#{urllib.parse.quote(series)}" if address else None
     return den_den.post(webhook, den_den.sign(message(series, what, cover, link, DISCORD_LANG), DISCORD_NAME))
+
+
+def notify(series, numbers):
+    """Tells OHARA_NOTIFY_URL of the tomes just filed in a series (see den_den.notice),
+    when it is set."""
+    if not NOTIFY_URL:
+        return None
+    address = discord()[1]
+    link = f"{address}/#{urllib.parse.quote(series)}" if address else None
+    return den_den.post(NOTIFY_URL, den_den.notice(series, numbers, link, DISCORD_LANG), who="notify")
 
 
 def check_follows():

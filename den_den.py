@@ -1,7 +1,9 @@
 """Den Den Mushi, Ohara's snail phone: tells a Discord channel when tomes come in and
 when following a series finds new ones. It speaks through the channel's webhook, set
-in OHARA_DISCORD_WEBHOOK; without one, it says nothing. A message goes out in the
-background, and is tried again a few times when Discord does not answer."""
+in OHARA_DISCORD_WEBHOOK; without one, it says nothing. The tomes that come in can
+also be told, as plain JSON, to any address set in OHARA_NOTIFY_URL (a service that
+sends them on to phones). A message goes out in the background, and is tried again a
+few times when Discord (or that address) does not answer."""
 
 import json
 import threading
@@ -77,6 +79,13 @@ def found(series, releases, cover=None, link=None, lang="fr"):
     return card(w["found"](series), w["on_its_way"](what), cover, link)
 
 
+def notice(series, numbers, link=None, lang="fr"):
+    """The tomes just filed in a series, for OHARA_NOTIFY_URL: the card's title and the
+    tomes, without Discord's markdown, and the link to the series when it is known."""
+    said = {"title": WORDS[lang]["arrived"](len(numbers), series), "body": tomes(numbers, lang)}
+    return {**said, "url": link} if link else said
+
+
 def linked(lang="fr"):
     """The message that says a channel is linked: sent at once, to try the webhook."""
     w = WORDS[lang]
@@ -90,14 +99,15 @@ def send(webhook, payload):
         pass
 
 
-def post(webhook, payload, tries=3, wait=60, start=True):
-    """Posts a message in the background, tried again when Discord does not answer."""
+def post(webhook, payload, tries=3, wait=60, start=True, who="discord"):
+    """Posts a message in the background, tried again when Discord (or who it goes to,
+    named in the errors printed) does not answer."""
     def run():
         for attempt in range(tries):
             try:
                 return send(webhook, payload)
             except Exception as e:
-                print(f"discord: {e}", flush=True)
+                print(f"{who}: {e}", flush=True)
                 if attempt + 1 < tries:
                     time.sleep(wait)
     thread = threading.Thread(target=run, daemon=True)

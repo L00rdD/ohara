@@ -1743,6 +1743,12 @@ class DenDen(Library):
         self.assertEqual((found["title"], found["description"]), ("Du nouveau pour One Piece", "En route : T115."))
         self.assertEqual(d.found("X", [{"title": "X Intégrale", "range": None}], lang="en")["embeds"][0]["description"], "On its way: X Intégrale.")
 
+    def test_the_words_told_to_a_phone_notifier(self):
+        d = ohara.den_den
+        self.assertEqual(d.notice("One Piece", [3, 7, 8, 9], "http://pi:8585/#One%20Piece"),
+                         {"title": "4 tomes de One Piece arrivés", "body": "T3 et T7 à T9", "url": "http://pi:8585/#One%20Piece"})
+        self.assertEqual(d.notice("Bleach", [1], lang="en"), {"title": "1 volume of Bleach in", "body": "T1"})  # no address, no url
+
     def test_a_message_goes_out_and_is_tried_again(self):
         d = ohara.den_den
         with mock.patch.object(d.urllib.request, "urlopen") as urlopen:
@@ -1756,6 +1762,11 @@ class DenDen(Library):
         with mock.patch.object(d, "send", side_effect=OSError("away")) as send, mock.patch.object(d.time, "sleep"):
             d.post("hook", {}, tries=2, start=False).run()  # given up after two
         self.assertEqual(send.call_count, 2)
+        with mock.patch.object(d, "send", side_effect=OSError("away")), mock.patch.object(d.time, "sleep"), \
+                mock.patch("builtins.print") as said:
+            d.post("hook", {}, tries=1, start=False).run()
+            d.post("notifier", {}, tries=1, start=False, who="notify").run()
+        self.assertEqual([c.args[0] for c in said.call_args_list], ["discord: away", "notify: away"])
         with mock.patch.object(d.threading.Thread, "start") as start:
             d.post("hook", {})
         start.assert_called_once()
@@ -1804,6 +1815,35 @@ class DenDen(Library):
             with mock.patch.object(ohara, "complete", side_effect=lambda s: answers[s]):
                 ohara.check_follows()
             self.assertEqual([p["embeds"][0]["title"] for _, p in told], ["Du nouveau pour Naruto"])
+
+    def test_the_tomes_come_in_are_told_to_a_phone_notifier_too(self):
+        posted = []
+        post = lambda url, payload, **kw: posted.append((url, payload, kw.get("who", "discord")))
+        cbz(self.root / ".incoming" / "f" / "Naruto T02.cbz", ["1.png"])
+        cbz(self.root / ".incoming" / "f" / "Naruto T03.cbz", ["1.png"])
+        with mock.patch.object(ohara, "DISCORD_WEBHOOK", ""), mock.patch.object(ohara, "NOTIFY_URL", ""), \
+                mock.patch.object(ohara.den_den, "post", side_effect=post), mock.patch.object(ohara, "rpc"):
+            self.assertIsNone(ohara.notify("Naruto", [2]))
+            ohara.file_download("H", {"series": "Naruto", "title": "t", "folder": "f"})
+        self.assertEqual(posted, [])  # neither set: nothing said
+        with mock.patch.object(ohara, "DISCORD_WEBHOOK", ""), mock.patch.object(ohara, "NOTIFY_URL", "http://phones/notify"), \
+                mock.patch.object(ohara, "OHARA_URL", ""), mock.patch.object(ohara.den_den, "post", side_effect=post):
+            ohara.notify("Naruto", [2, 3])  # without Discord, and without Ohara's address
+        self.assertEqual(posted, [("http://phones/notify", {"title": "2 tomes de Naruto arrivés", "body": "T2 à T3"}, "notify")])
+        posted.clear()
+        cbz(self.root / ".incoming" / "g" / "Naruto T04.cbz", ["1.png"])
+        with mock.patch.object(ohara, "DISCORD_WEBHOOK", "hook"), mock.patch.object(ohara, "NOTIFY_URL", "http://phones/notify"), \
+                mock.patch.object(ohara, "OHARA_URL", "http://pi:8585"), mock.patch.object(ohara, "DISCORD_LANG", "en"), \
+                mock.patch.object(ohara.den_den, "post", side_effect=post), mock.patch.object(ohara, "rpc"):
+            ohara.file_download("H", {"series": "Naruto", "title": "t", "folder": "g"})
+            self.assertEqual([(u, w) for u, _, w in posted], [("hook", "discord"), ("http://phones/notify", "notify")])
+            self.assertEqual(posted[0][1]["embeds"][0]["title"], "1 volume of Naruto in")  # Discord gets its card as before
+            self.assertEqual(posted[1][1], {"title": "1 volume of Naruto in", "body": "T4", "url": "http://pi:8585/#Naruto"})
+            posted.clear()
+            ohara.save_state({"series": {"Naruto": {"follow": True}}})
+            with mock.patch.object(ohara, "complete", return_value={"sent": [{"title": "Naruto T05", "range": [5, 5]}]}):
+                ohara.check_follows()
+            self.assertEqual([w for _, _, w in posted], ["discord"])  # what following finds: Discord only
 
 
 class Backups(Library):

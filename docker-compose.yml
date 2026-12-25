@@ -13,6 +13,7 @@
 #   PUID/PGID  the owner of that folder (default 1000; `id` tells yours)
 #   TZ         the time zone (default Europe/Paris)
 #   OHARA_PORT, PROWLARR_PORT, TRANSMISSION_PORT, TORRENT_PORT  when one is taken
+#   OHARA_NOTIFY_URL  an address told of the tomes that come in (a phone notifier)
 services:
   ohara:
     build: .
@@ -24,6 +25,8 @@ services:
       # for the settings' link to Prowlarr
       - OHARA_PROWLARR_PORT=${PROWLARR_PORT:-9696}
       # Prowlarr's API key is read from its config.xml, mounted below: nothing to copy
+      # an address told, as JSON, of the tomes that come in (a phone notifier); empty: off
+      - OHARA_NOTIFY_URL=${OHARA_NOTIFY_URL:-}
     volumes:
       - ${MANGA_DIR:-./manga}:/manga
       - ./config/prowlarr:/config/prowlarr:ro

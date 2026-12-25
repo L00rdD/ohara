@@ -18,6 +18,8 @@ services:
       - OHARA_TRANSMISSION_URL=http://transmission:9091/transmission/rpc
       # where Transmission sees the incoming folder (the same disk as /manga)
       - OHARA_TRANSMISSION_DIR=/data/manga/.incoming
+      # an address told, as JSON, of the tomes that come in (a phone notifier); empty: off
+      - OHARA_NOTIFY_URL=
     volumes:
       - /path/to/manga:/manga
     ports:
