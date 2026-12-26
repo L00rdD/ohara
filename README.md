@@ -123,6 +123,11 @@ Tree of Knowledge.
   library's series, guessed from its names, or into a new one you name, so a folder per
   series adds several at once; dropped on a series' bay or its sheet, they go to that
   series. They are filed as a download is (`.zip` becomes `.cbz`, `.cbr` is converted).
+- **Taking volumes out.** A volume's ⋯ menu deletes it, and *Supprimer la série* at the
+  bottom of its sheet deletes a whole series: its files, its music, its own decor
+  image, its downloads under way and where everyone was in it (both touched twice;
+  the files are gone for good). A volume of a followed series comes back with the
+  next look for missing tomes, which the menu says; the eyecatches put by hand stay.
 - **Franky, the shipwright.** In the background, one volume after the other, Franky
   remakes each `.cbz`'s pages in WebP at quality 85, at their own size: the difference
   does not show, the room saved does (about 40 % on a black and white series). A few

@@ -256,6 +256,11 @@ button { font: inherit; color: inherit; }
 .tome-menu { position: absolute; z-index: 3; top: 40px; right: 6px; display: grid; min-width: 170px; padding: 6px; border-radius: 6px; background: var(--paper); box-shadow: 0 12px 26px rgba(0,0,0,.5); }
 .tome-menu button { padding: 9px 10px; border: 0; border-radius: 4px; background: none; color: var(--ink); text-align: left; cursor: pointer; font: 14px var(--body); }
 .tome-menu button:hover { background: rgba(90,60,30,.12); }
+.tome-menu button.danger { color: #9b2c1e; }
+/* deleting the whole series, at the bottom of its sheet */
+.delete-box { margin-top: 18px; }
+.delete-box .button { color: #f0907a; border-color: rgba(240,144,122,.4); }
+.delete-box .note { margin: 8px 0 0; font-size: 13px; }
 /* the back of a series' shelves, picked on its sheet */
 .decor-box { margin-top: 18px; }
 .decor-box h3 { margin: 0 0 10px; font-size: 20px; }

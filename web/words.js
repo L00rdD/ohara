@@ -311,10 +311,12 @@ const Words = (() => {
     return [...groups];
   }
 
-  // whether a series' sheet is drawn again after the library reloads: only when its
-  // series changed, and not while you are on it (typing, an image on its way)
-  function redrawn(s, drawn, busy, typing) {
-    return Boolean(s) && JSON.stringify(s) !== drawn && !busy && !typing;
+  // what becomes of a series' sheet after the library reloads: closed when the series
+  // is gone (deleted, or its last volume), drawn again only when it changed and not
+  // while you are on it (typing, an image on its way), else kept
+  function sheetAfter(s, drawn, busy, typing) {
+    if (!s) return "close";
+    return JSON.stringify(s) !== drawn && !busy && !typing ? "draw" : "keep";
   }
 
   // what the card of a place selected on a shelf offers: a volume can be read, marked
@@ -402,7 +404,7 @@ const Words = (() => {
   }
 
   return { answer, size, tomes, describe, readingState, eta, downloadState, spans, tomesWord, completeText, seriesFacts, nextToRead, readLabel, openUrl, lanternLevel,
-    spineLook, lecternState, lecternPages, plaqueText, selectionText, lanternFill, tileLook, moteStep, keyAction, indexerNotes, installCheck, pickIndexers, indexerFacts, fieldControl, fieldValue, coverUrl, pageUrl, volumeName, volumeWord, spineColours, contents, spineDraw, downloadName, readCounts, upTo, lecternVolume, selectionActions, decorUrl, decorChoices, decorName, lighterText, bySeries, redrawn, keptLibrary, readerName, readerLook, readerCookie, whoReads };
+    spineLook, lecternState, lecternPages, plaqueText, selectionText, lanternFill, tileLook, moteStep, keyAction, indexerNotes, installCheck, pickIndexers, indexerFacts, fieldControl, fieldValue, coverUrl, pageUrl, volumeName, volumeWord, spineColours, contents, spineDraw, downloadName, readCounts, upTo, lecternVolume, selectionActions, decorUrl, decorChoices, decorName, lighterText, bySeries, sheetAfter, keptLibrary, readerName, readerLook, readerCookie, whoReads };
 })();
 
 if (typeof module !== "undefined") module.exports = Words;

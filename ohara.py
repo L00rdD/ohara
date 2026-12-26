@@ -2089,7 +2089,8 @@ def rename_series(old, new):
 
 
 def delete_volume(vid):
-    """Deletes a volume's file, and what the state kept of it."""
+    """Deletes a volume's file, and what the state kept of it; a decor made of its
+    cover goes back to the banner."""
     volume_path(vid).unlink()
 
     def change(state):
@@ -2097,7 +2098,47 @@ def delete_volume(vid):
             r.get("progress", {}).pop(vid, None)
         for key in ("spines", "franky"):
             state[key].pop(vid, None)
+        for entry in state["series"].values():
+            if entry.get("decor") == "vol:" + vid:
+                entry.pop("decor")
     update_state(change)
+
+
+def delete_series(series):
+    """Deletes a series: its folder, its music, its own decor image, its downloads under
+    way and everything the state keeps of it and of its volumes. The eyecatches put by
+    hand and what AniList said of it stay. KeyError when it is not in the library."""
+    if series not in library_names():
+        raise KeyError(series)
+    for torrent_hash, d in load_state()["downloads"].items():
+        if d.get("series") == series:
+            drop_download(torrent_hash, d)
+    shutil.rmtree(MANGA / series)
+    shutil.rmtree(MUSIC / safe_name(series), ignore_errors=True)
+    decor_file(series).unlink(missing_ok=True)
+    gone = lambda vid: vid.startswith(series + "/")
+
+    def change(state):
+        for r in state["readers"].values():
+            r["progress"] = {k: v for k, v in r.get("progress", {}).items() if not gone(k)}
+        for key in ("spines", "franky"):
+            state[key] = {k: v for k, v in state[key].items() if not gone(k)}
+        for key in ("series", "music", "moods", "chapters"):
+            state[key].pop(series, None)
+    update_state(change)
+    print(f"deleted: series {series}", flush=True)
+    return {"ok": True}
+
+
+def drop_download(torrent_hash, d):
+    """Cancels a download and empties its folder, Transmission away or not."""
+    try:
+        cancel(torrent_hash)
+    except Exception as e:  # Transmission away: the download is forgotten all the same
+        print("cancel:", d.get("title"), e, flush=True)
+        update_state(lambda s: s["downloads"].pop(torrent_hash, None))
+    if d.get("folder"):
+        shutil.rmtree(INCOMING / d["folder"], ignore_errors=True)
 
 
 def refresh_meta():
@@ -2725,6 +2766,15 @@ def post_read(h):
     h.send(200, mark_read([v for v in b.get("vols", []) if isinstance(v, str)], bool(b.get("read")), h.reader()))
 
 
+def post_delete(h):
+    """A volume ({vol}) or a whole series ({series}) deleted."""
+    b = h.body()
+    if b.get("series"):
+        return h.send(200, delete_series(str(b["series"])))
+    delete_volume(str(b["vol"]))
+    h.send(200, {"ok": True})
+
+
 def post_readers(h):
     """A reader added ({name}), renamed ({id, name}) or forgotten ({id, forget}); the
     readers then, and the one asking."""
@@ -2787,7 +2837,7 @@ GET_ROUTES = {
     "/api/prowlarr/form": lambda h: h.send(200, nami.form(nami.definition(indexer_schema(), h.query()["name"]))),
     "/api/status.json": lambda h: h.send(200, status(h.reader()), extra={"Access-Control-Allow-Origin": "*"}),
 }
-POST_ROUTES = {"/api/grab": post_grab, "/api/follow": post_follow, "/api/webtoon": post_webtoon, "/api/complete": post_complete, "/api/progress": post_progress, "/api/indexers": post_indexers, "/api/settings": post_settings, "/api/music": post_music, "/api/mood": post_mood, "/api/read": post_read, "/api/decor": post_decor, "/api/decor/image": post_decor_image, "/api/ailments/treat": post_treat, "/api/ailments/dismiss": post_dismiss, "/api/cancel": post_cancel, "/api/discord": post_discord, "/api/another": post_another, "/api/readers": post_readers, "/api/add": post_add,
+POST_ROUTES = {"/api/grab": post_grab, "/api/follow": post_follow, "/api/webtoon": post_webtoon, "/api/complete": post_complete, "/api/progress": post_progress, "/api/indexers": post_indexers, "/api/settings": post_settings, "/api/music": post_music, "/api/mood": post_mood, "/api/read": post_read, "/api/decor": post_decor, "/api/decor/image": post_decor_image, "/api/ailments/treat": post_treat, "/api/ailments/dismiss": post_dismiss, "/api/cancel": post_cancel, "/api/discord": post_discord, "/api/another": post_another, "/api/readers": post_readers, "/api/add": post_add, "/api/delete": post_delete,
                "/api/prowlarr/add": post_add_indexer,
                "/api/prowlarr/remove": lambda h: h.send(200, remove_indexer(h.body()["name"]))}
 

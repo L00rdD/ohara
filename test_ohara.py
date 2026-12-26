@@ -2008,6 +2008,55 @@ class Chopper(Library):
                 ohara.rename_series("Eragon" if taken != "Eragon" else "Nobody", taken)
 
 
+class Deleting(Library):
+    def setUp(self):
+        super().setUp()
+        music = mock.patch.object(ohara, "MUSIC", self.root / ".ost")
+        music.start()
+        self.addCleanup(music.stop)
+
+    def test_deleting_a_volume_takes_its_decor_back_to_the_banner(self):
+        vid = "Naruto/Naruto T01.cbz"
+        cbz(self.root / vid, ["1.png"])
+        cbz(self.root / "Naruto" / "Naruto T02.cbz", ["1.png"])
+        ohara.save_state({"series": {"Naruto": {"follow": True, "decor": "vol:" + vid}}, "franky": {vid: [1, 1]}})
+        code, _, _ = Http.call(self, "POST", "/api/delete", {"vol": vid})
+        self.assertEqual(code, 200)
+        state = ohara.load_state()
+        self.assertEqual((state["series"]["Naruto"], state["franky"]), ({"follow": True}, {}))
+        self.assertEqual([v["id"] for v in ohara.library()["series"][0]["volumes"]], ["Naruto/Naruto T02.cbz"])
+        self.assertEqual(Http.call(self, "POST", "/api/delete", {"vol": vid})[0], 404)  # gone already
+        self.assertEqual(Http.call(self, "POST", "/api/delete", {"vol": "../outside.cbz"})[0], 404)
+
+    def test_deleting_a_series_takes_everything_of_it(self):
+        old = "Eragon"
+        vid = old + "/Eragon T01.cbz"
+        cbz(self.root / vid, ["1.png"])
+        cbz(self.root / "Naruto" / "Naruto T01.cbz", ["1.png"])
+        (ohara.MUSIC / old / "Album").mkdir(parents=True)
+        ohara.decor_file(old).parent.mkdir(parents=True, exist_ok=True)
+        ohara.decor_file(old).write_bytes(b"jpg")
+        (self.root / ".incoming" / "pack").mkdir(parents=True)
+        ohara.save_state({"progress": {vid: {"page": 1}, "Naruto/Naruto T01.cbz": {"page": 2}}, "franky": {vid: [2, 1]}, "spines": {vid: {}},
+                          "series": {old: {"follow": True}, "Naruto": {}}, "music": {old: {"state": "ready"}}, "chapters": {old: {"at": 1}},
+                          "lookups": {"eragon": {"id": 9}},
+                          "downloads": {"H": {"series": old, "title": "Eragon T02", "folder": "pack"}, "N": {"series": "Naruto", "title": "Naruto T02"}}})
+        with mock.patch.object(ohara, "rpc", side_effect=OSError("transmission away")) as rpc:
+            code, _, _ = Http.call(self, "POST", "/api/delete", {"series": old})
+        self.assertEqual(code, 200)
+        self.assertEqual(rpc.call_args[0], ("torrent-remove", {"ids": ["H"], "delete-local-data": True}))
+        self.assertFalse((self.root / old).exists() or (ohara.MUSIC / old).exists() or ohara.decor_file(old).exists())
+        self.assertFalse((self.root / ".incoming" / "pack").exists())
+        state = ohara.load_state()
+        self.assertEqual(reading(state), {"Naruto/Naruto T01.cbz": {"page": 2}})
+        self.assertEqual((state["franky"], state["spines"], state["music"], state["chapters"]), ({}, {}, {}, {}))
+        self.assertEqual((list(state["series"]), list(state["downloads"])), (["Naruto"], ["N"]))
+        self.assertEqual(state["lookups"], {"eragon": {"id": 9}})
+        self.assertEqual([s["name"] for s in ohara.library()["series"]], ["Naruto"])
+        for name in (old, "", "..", ".ohara"):
+            self.assertEqual(Http.call(self, "POST", "/api/delete", {"series": name})[0], 404)
+
+
 def mp3(title):
     """A tiny MP3 with an ID3v2.3 TIT2 frame."""
     text = b"\x03" + title.encode()

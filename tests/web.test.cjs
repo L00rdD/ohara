@@ -422,13 +422,13 @@ test("the ailments by series, the library's own apart", () => {
   assert.deepEqual(Ohara.bySeries([]), []);
 });
 
-test("a series' sheet drawn again only when it changed, and not while you are on it", () => {
+test("a series' sheet drawn again only when it changed, not while you are on it, closed once gone", () => {
   const s = { name: "S", volumes: [] };
-  assert.equal(Ohara.redrawn(s, "", 0, false), true);
-  assert.equal(Ohara.redrawn(s, JSON.stringify(s), 0, false), false); // the same
-  assert.equal(Ohara.redrawn({ ...s, follow: true }, JSON.stringify(s), 1, false), false); // an image on its way
-  assert.equal(Ohara.redrawn({ ...s, follow: true }, JSON.stringify(s), 0, true), false); // typing
-  assert.equal(Ohara.redrawn(undefined, "", 0, false), false);
+  assert.equal(Ohara.sheetAfter(s, "", 0, false), "draw");
+  assert.equal(Ohara.sheetAfter(s, JSON.stringify(s), 0, false), "keep"); // the same
+  assert.equal(Ohara.sheetAfter({ ...s, follow: true }, JSON.stringify(s), 1, false), "keep"); // an image on its way
+  assert.equal(Ohara.sheetAfter({ ...s, follow: true }, JSON.stringify(s), 0, true), "keep"); // typing
+  assert.equal(Ohara.sheetAfter(undefined, JSON.stringify(s), 0, false), "close"); // deleted
 });
 
 test("the library kept in the browser", () => {

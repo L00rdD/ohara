@@ -1,12 +1,12 @@
 // A series' sheet: its cover and facts, how much of it is read, the button to read
 // on, following (as a webtoon: by chapters, in English), the missing tomes, its music (Brook), and every volume with what
 // can be done with its reading (mark read, read up to here, back to unread), the
-// back of its shelves, its eyecatches to see (Ohara's own when it has none), and more
-// volumes to add by hand.
+// back of its shelves, its eyecatches to see (Ohara's own when it has none), more
+// volumes to add by hand, and deleting a volume or the whole series.
 const Sheet = (() => {
   const { $, el, button, twice, bar, api } = UI;
   const W = () => I18n.words();
-  const { tomes, describe, readingState, tomesWord, completeText, seriesFacts, nextToRead, readLabel, openUrl, coverUrl, volumeName, tileLook, readCounts, upTo, decorUrl, decorChoices, decorName, redrawn } = Words;
+  const { tomes, describe, readingState, tomesWord, completeText, seriesFacts, nextToRead, readLabel, openUrl, coverUrl, volumeName, tileLook, readCounts, upTo, decorUrl, decorChoices, decorName, sheetAfter } = Words;
   let ctx = { reload: () => {}, closeSheet: () => {} };
   let shown = null; // the name of the series on the sheet
 
@@ -232,8 +232,22 @@ const Sheet = (() => {
     return box;
   }
 
+  // ---- deleting: a volume, or the whole series ----
+  async function remove(what) {
+    await api("/api/delete", what);
+    load();
+  }
+
+  function deleteBox(s) {
+    const box = el("div", "delete-box");
+    const acts = el("div", "actions");
+    acts.append(twice(W().deleteSeries, () => remove({ series: s.name })));
+    box.append(acts, el("p", "note", W().deleteSeriesHint(s.volumes.length)));
+    return box;
+  }
+
   // a volume with its ⋯ menu: mark read, read up to here, back to unread, its cover on
-  // the back of the shelves
+  // the back of the shelves, deleting it
   function tomeWithMenu(v, s) {
     const wrap = el("div", "tome-wrap");
     const menu = el("div", "tome-menu");
@@ -242,6 +256,7 @@ const Sheet = (() => {
     menu.append(button(W().readUpTo, "", () => mark(upTo(s, v), true)));
     if (v.done || v.pages) menu.append(button(W().markUnread, "", () => mark([v.id], false)));
     menu.append(button(W().asDecor, "", () => setDecor(s, "vol:" + v.id)));
+    menu.append(twice(s.follow ? W().deleteFollowed : W().deleteVolume, () => remove({ vol: v.id }), "danger"));
     const more = button("⋯", "tome-more", () => (menu.hidden = !menu.hidden));
     more.title = more.ariaLabel = W().volumeActions;
     wrap.append(tomeTile(v), more, menu);
@@ -263,7 +278,7 @@ const Sheet = (() => {
     acts.append(read, button(W().addTo, "button", () => Adding.open([], s.name)), seriesSwitch(s, "follow", W().followSeries, W().followHint), seriesSwitch(s, "webtoon", W().webtoonSeries, W().webtoonHint));
     const facts = el("p", "facts");
     facts.append(...seriesFacts(s, s.meta).map((f) => el("span", "", f)));
-    text.append(el("h2", "", s.name), facts, Doctor.forSeries(s.name), acts, progress(s), gaps(s), musicBox(s), decorBox(s), eyecatchBox(s));
+    text.append(el("h2", "", s.name), facts, Doctor.forSeries(s.name), acts, progress(s), gaps(s), musicBox(s), decorBox(s), eyecatchBox(s), deleteBox(s));
     head.append(img, text);
     const grid = el("div", "tomes");
     grid.append(...s.volumes.map((x) => tomeWithMenu(x, s)));
@@ -279,18 +294,28 @@ const Sheet = (() => {
   }
 
   // After the library reloads (every few seconds while something downloads), the
-  // sheet is drawn again only when its series changed, and never while you are on it:
-  // typing a link, choosing a photo, an image on its way. It keeps where it was scrolled.
+  // sheet is closed when its series is gone, drawn again only when its series changed,
+  // and never while you are on it: typing a link, choosing a photo, an image on its
+  // way. It keeps where it was scrolled.
   let drawn = "";
   function refresh(series) {
     const sheet = $("series");
     if (!shown || sheet.hidden) return;
-    const s = series.find((x) => x.name === shown);
+    settle(sheet, series.find((x) => x.name === shown));
+  }
+
+  function settle(sheet, s) {
     const typing = sheet.contains(document.activeElement) && document.activeElement.matches("input");
-    if (!redrawn(s, drawn, busy, typing)) return;
-    const at = sheet.scrollTop;
-    draw(s);
-    sheet.scrollTop = at;
+    const after = {
+      close: () => ((shown = null), ctx.closeSheet(sheet)),
+      draw: () => {
+        const at = sheet.scrollTop;
+        draw(s);
+        sheet.scrollTop = at;
+      },
+      keep: () => {},
+    };
+    after[sheetAfter(s, drawn, busy, typing)]();
   }
 
   return { init: (context) => (ctx = context), open, refresh };
